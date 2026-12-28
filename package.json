@@ -1,0 +1,57 @@
+{
+  "name": "tokenflow",
+  "productName": "Tokenflow",
+  "version": "1.1.5",
+  "private": true,
+  "type": "module",
+  "main": "desktop/main.mjs",
+  "description": "A private AI token usage dashboard for Windows",
+  "author": "Tokenflow",
+  "scripts": {
+    "dev": "npm start",
+    "build": "tsc --noEmit && vite build && node build/notices.mjs",
+    "start": "npm run build && electron .",
+    "test": "node --test test/*.test.mjs",
+    "dist": "npm run build && electron-builder --win portable --x64 --publish never && npm run shortcut",
+    "shortcut": "electron build/desktop-shortcut.cjs"
+  },
+  "dependencies": {
+    "papaparse": "^5.5.3"
+  },
+  "devDependencies": {
+    "@fontsource-variable/inter": "^6.0.1",
+    "@fontsource-variable/manrope": "^6.0.0",
+    "@lobehub/icons-static-svg": "^1.107.0",
+    "@resvg/resvg-js": "^2.6.2",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "electron": "45.8.2",
+    "electron-builder": "^26.18.0",
+    "lucide-react": "^1.96.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "~6.0.3",
+    "vite": "^8.4.6"
+  },
+  "build": {
+    "appId": "local.tokenflow.dashboard",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**",
+      "desktop/**",
+      "server/**",
+      "package.json"
+    ],
+    "win": {
+      "icon": "build/icon.ico",
+      "target": "portable"
+    },
+    "portable": {
+      "artifactName": "Tokenflow.exe"
+    },
+    "compression": "normal"
+  }
+}

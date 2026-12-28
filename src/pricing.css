@@ -1,0 +1,75 @@
+.metrics{grid-template-columns:repeat(5,minmax(0,1fr))}
+.metric{padding-inline:clamp(15px,1.45vw,25px)}
+.metric-number{font-size:clamp(24px,2.15vw,35px)}
+.spark{width:30%;right:7%;height:37px}
+.cost-metric{display:block;text-align:left;color:var(--text)}
+.cost-metric:hover .metric-note{text-decoration:underline;text-underline-offset:3px}
+.cost-metric .metric-label span{background:#ea57951a;color:#d23886}
+.cost-metric .metric-number{font-variant-numeric:tabular-nums;white-space:nowrap}
+.cost-metric .metric-note{display:flex;align-items:center;color:var(--purple);gap:3px}
+.cost-metric .metric-note svg{margin-top:1px}
+.chart-card .unpriced{color:var(--warning);font-size:12px;align-self:flex-start}
+.chart-card button.unpriced:hover{text-decoration:underline;text-underline-offset:3px}
+.usage-table td,.usage-table th{padding-inline:clamp(11px,1.36vw,23px)}
+.usage-table td:first-child,.usage-table th:first-child{padding-left:23px}
+.usage-table td:last-child,.usage-table th:last-child{padding-right:23px}
+.cost-cell button{display:inline-flex;gap:1px;flex-direction:column;align-items:flex-end;font-size:13px;font-weight:625;color:var(--text);font-variant-numeric:tabular-nums}
+.cost-cell button:hover{color:var(--purple);text-decoration:underline;text-underline-offset:2px}
+.cost-cell small{color:var(--muted);font-size:10.5px;font-weight:450}
+dialog:has(.cost-details){width:808px;max-width:96vw;max-height:92vh}
+.cost-details,.rate-editor{display:flex;flex-direction:column;gap:15px}
+.cost-results{display:flex;justify-content:space-between;align-items:center;gap:12px;padding-block:10px}
+.cost-results div{display:flex;flex-direction:column;min-width:0;gap:3px}
+.cost-results div:first-child{max-width:26%}
+.cost-results span{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cost-results strong{font-size:21px;letter-spacing:-.5px;line-height:1.2;font-weight:675}
+.cost-results b{font-size:15px;font-weight:600}
+.cost-heading{display:flex;align-items:center;justify-content:space-between;margin-top:4px}
+.cost-heading span,.modal-body .cost-details p{font-size:12.5px;color:var(--muted);line-height:1.55}
+.modal-body .cost-details p.caution{color:var(--warning)}
+.cost-details p+p{margin-top:-6px}
+.rate-list{overflow:auto;max-height:36vh}
+.rate-list th{position:sticky;top:0;background:var(--panel)}
+.rate-list th,.rate-list td{font-size:12px;padding:6px 12px}
+.rate-list td b{display:block;font-size:12.5px;font-weight:600;color:var(--text)}
+.rate-list td small{font-size:11px;display:block;color:var(--muted)}
+.rate-list td:first-child{max-width:240px;white-space:normal;overflow-wrap:anywhere}
+.rate-editor p{overflow-wrap:anywhere}
+.rate-inputs{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.rate-inputs label{display:grid;gap:5px;color:var(--sub);font-size:12.5px;font-weight:500}
+.rate-inputs input{width:100%;min-width:0;color:var(--text);background:var(--field);padding:9px 10px;border:1px solid var(--border);border-radius:8px;font-size:14px}
+.rate-editor .text-button{margin-right:auto;align-self:center}
+@media(max-width:1240px){
+  .metrics{gap:13px}
+  .metric-label{font-size:13px;gap:8px}
+  .metric-label span{width:29px;height:29px}
+  .spark{height:29px;width:27%}
+  .usage-table td,.usage-table th{padding-inline:12px;font-size:12px}
+  .share-bar>div{width:42px}
+  .usage-table td:first-child,.usage-table th:first-child{padding-left:16px}
+  .usage-table td:last-child,.usage-table th:last-child{padding-right:16px}
+}
+@media(max-width:1070px){
+  .metrics{gap:10px}
+  .metric{padding-inline:12px}
+  .metric-note{font-size:11.5px}
+  .metric-number{font-size:23px}
+  .metric-label{font-size:12.5px}
+  .metric-label span{width:26px;height:26px;border-radius:7px}
+  .metric-label span svg{width:16px}
+  .usage-table td,.usage-table th{padding-inline:11px;font-size:11.5px}
+  .usage-table .name,.cost-cell button{font-size:12px}
+  .usage-table .name{gap:5px}
+  .usage-table .share-bar>div{display:none}
+  .usage-table th[aria-sort=none]:not(:first-child) button svg{display:none}
+  .usage-table th[aria-sort]:not(:first-child) button{margin-right:0}
+  .cost-cell small{font-size:10px}
+}
+@media(max-width:990px){
+  .metric{padding-inline:11px}
+  .metric-label{font-size:12px;gap:6px}
+  .spark{display:none}
+  .usage-table .name{font-size:11.5px}
+  .usage-table img{width:20px;height:20px}
+  .usage-table th,.usage-table td{padding-inline:7px}
+}

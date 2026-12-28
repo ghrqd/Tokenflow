@@ -1,0 +1,12 @@
+node_modules/
+dist/
+release/
+artifacts/
+*.log
+*.local
+.env
+.env.*
+!.env.example
+*.csv
+*.jsonl
+*.jsonl.zst

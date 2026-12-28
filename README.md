@@ -1,0 +1,84 @@
+# Tokenflow
+
+Tokenflow is a Windows dashboard for tracking AI token usage and estimating API costs. It reads local logs from Codex, Claude Code and Gemini CLI and accepts CSV and JSON imports from other tools. Your usage data stays on your computer.
+
+[Build Tokenflow from source](#building-from-source) to run the app or create both Windows builds.
+
+- **Desktop** — The Tokenflow shortcut opens `release/win-unpacked/Tokenflow.exe` for the fastest launch. Keep the files in that folder together.
+- **Portable** — Move `release/Tokenflow.exe` independently. It extracts its runtime each time it starts.
+
+Both builds are unsigned and run on 64-bit Windows without Node.js, a browser, or an API key.
+
+## Reading the dashboard
+
+- Tokenflow starts in dark mode with a black background. The sun or moon button in the top right changes the theme and saves your choice on this computer.
+- **Overview** opens on **Today** with all tools selected. The five timeframe buttons apply to totals, API cost estimates, charts, the breakdown, the activity log and CSV exports. The calendar menu also offers **All time** and a custom date range.
+- Dates use local time. **This week** starts on Sunday. **This month** starts on the first, **3 months** includes this month and the preceding two calendar months, and **This year** starts on January 1. Each period includes today.
+- **Token activity** and the small charts show a point every 10 minutes for **Today**, every hour for **This week**, every day for **This month**, every week for **3 months**, and every month for **This year**. Weekly totals start on Sunday and include only dates within the selected range. Hover over the activity chart or use the arrow keys to see each interval and its counts.
+- In **Token activity**, open **Total tokens** and choose **Est. API cost** to see the estimated USD cost per interval. The graph uses the same rates and cache discounts as the cost card. Gaps indicate usage with no matching rate. A partial estimate includes only priced requests. Select the partial estimate to review rates.
+- **Token share** switches between models and tools. When there are more than five groups, the smaller ones appear under Other. See the full sortable table in **Usage breakdown**.
+- Select a row to inspect its activity. **Activity** lets you search and export the matching usage records. The CSV from this page can be imported again. The overview export is a summary.
+- **Data sources** lists detected local logs, missing metrics, and imported files. The refresh icon updates the data immediately. The app also rescans every minute while visible.
+
+## How totals work
+
+Total tokens equal input plus output. Cache reads are already included in input and reasoning is included in output. Optional cache or reasoning counts can be zero if a log omits them. Claude cache writes are included in input. Repeated Codex counters and archived copies are deduplicated. Distinct agent sessions contribute their own measured usage. Session counts include only records with a session ID.
+
+All figures reflect available local logs and imports. Older or removed logs, other devices, chat websites and provider account activity can be missing. Cache hits can make the totals much higher than the amount of text you typed. Session logs with no usable token counts are shown separately.
+
+## Estimated API cost
+
+Select the **Est. API cost** card or a cost in **Usage breakdown** to see the rates and subtotals. The overview CSV includes estimated USD, pricing notes and unpriced token counts. If a model has no rate, select **Set rates**. The pencil next to a model replaces its pricing tiers with flat rates for that tool and model. Use **Reset rates** to restore its built-in prices. Custom rates persist in `%APPDATA%\Tokenflow\rates.json`.
+
+The estimate applies the standard text API price to each usage record. The app selects the model and context tier using the full input length, then prices uncached input, cache reads, cache writes and output separately. It sums those charges before rounding. The amount is a hypothetical API equivalent. Subscription fees, tool calls, cache storage, specialized service tiers, regional premiums and taxes are excluded. Archived usage is priced with the same rate snapshot as recent usage.
+
+For accurate tier selection, import one request per record and include the model. Daily aggregates can trigger a long-context rate that individual requests would not. Cache reads and writes are counted only where the log supplies them. Absent write durations use the shorter write rate where available. Models without a separate write rate use the regular input price for writes.
+
+The built-in offline rate snapshot was checked on December 27, 2026.
+
+- [OpenAI API pricing](https://developers.openai.com/api/docs/pricing?latest-pricing-expanded=true&site_locale=en) includes cache pricing and per-request context tiers. Supported flagship models switch to long rates above 272,000 input tokens, including cached input.
+- [Anthropic API pricing](https://platform.claude.com/docs/en/about-claude/pricing) covers separate five-minute and one-hour cache writes.
+- [Gemini API pricing](https://ai.google.dev/gemini-api/docs/pricing) and [Google Cloud pricing](https://cloud.google.com/model-garden/pricing?hl=en_GB) supply supported Google model rates.
+- Generic `qwen3.5` and `qwen3.6` labels use the corresponding [Qwen 3.5 Plus](https://www.alibabacloud.com/help/en/model-studio/qwen3-5-plus) and [Qwen 3.6 Plus](https://www.alibabacloud.com/help/en/model-studio/qwen3-6-plus) Global rates for US Virginia, including explicit cache rates. The dashboard marks this approximation as **Qwen Plus estimate**.
+
+## Local data
+
+Tokenflow reads the following directories under your Windows user profile.
+
+| Tool | Local files |
+| --- | --- |
+| Codex | `.codex/sessions` and `.codex/archived_sessions`, including compressed JSONL |
+| Claude Code | `.claude/projects` JSONL |
+| Gemini CLI | `.gemini/tmp/*/chats` JSON and JSONL |
+
+The app does not modify source logs. It caches Codex token counts, models, timestamps and hashed identifiers under `%APPDATA%\Tokenflow\usage-cache`. Each launch checks which logs have changed, skips rereading unchanged logs and drops removed logs from the totals. A missing or unreadable cache is rebuilt automatically. The cache contains no prompts or responses.
+
+Imported usage and its filename persist under `%APPDATA%\Tokenflow\imports` as JSON. Removing an import leaves its original file intact. Exported activity includes session identifiers. Use an opaque label for imported session IDs.
+
+## Adding another tool
+
+Choose **Import data**. Download the CSV template or use a JSON array of records. Files may be up to 32 MB. The required columns are `timestamp`, `tool`, `input` and `output`. For instance, this row records 1,250 tokens.
+
+```csv
+timestamp,tool,model,input,output,cached,reasoning,session
+2026-06-01T12:30:00Z,Example,Example model,1000,250,300,50,a1
+```
+
+Use ISO timestamps with a time zone or local dates in YYYY-MM-DD form. All token counts must be nonnegative whole numbers. The optional `cacheWrite` column gives total writes included in input. The optional `cacheWrite1h` column gives the one-hour subset of those writes. The `cached` column gives cache reads included in input. The importer also accepts Cursor CSV exports with separate input, cache write, cache read, and output counts.
+
+Check the preview before importing. Exact matches between files count once. Intentionally repeated rows within the same file retain their multiplicity. Changes to the timestamp, tool, model, counts, or session ID can prevent a match. Avoid importing overlapping daily summaries and individual events from the same source.
+
+## Building from source
+
+Use Node.js 24.12+ and npm on Windows x64.
+
+```powershell
+npm ci
+npm test
+npm start
+npm run dist
+```
+
+The portable executable is generated in `release`. After successful packaging, `npm run dist` creates or updates the current user's **Tokenflow** desktop shortcut and verifies its target. Run `npm run shortcut` to restore the shortcut without rebuilding.
+
+Run `node build/make-icon.mjs` after editing the SVG mark. The build includes third-party notices for the fonts, icons and other bundled dependencies.

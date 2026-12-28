@@ -1,0 +1,44 @@
+.timeframe-switcher {
+  display: grid;
+  grid-template-columns: .9fr 1fr 1.1fr 1fr 1fr;
+  width: clamp(420px, 36.2vw, 520px);
+  min-width: min(420px, 100%);
+  font-size: clamp(13px, 1.08vw, 14px);
+  padding: 3px;
+  border-radius: 999px;
+  background: #232323;
+  color: #b1b1b1;
+}
+.timeframe-switcher button {
+  min-height: 34px;
+  white-space: nowrap;
+  font-weight: 500;
+  border-radius: 999px;
+}
+.timeframe-switcher button:not(:disabled):hover { color: #fff; }
+.timeframe-switcher button[aria-pressed=true] {
+  background: #555;
+  color: #fff;
+  font-weight: 700;
+}
+.timeframe-switcher button:focus-visible {
+  outline: 2px solid var(--purple);
+  outline-offset: 1px;
+}
+:root[data-theme="light"] .timeframe-switcher {
+  background: #ebedf2;
+  color: #5c6171;
+}
+:root[data-theme="light"] .timeframe-switcher button:not(:disabled):hover { color: #141624; }
+:root[data-theme="light"] .timeframe-switcher button[aria-pressed=true] {
+  background: #fff;
+  color: #171923;
+  box-shadow: 0 1px 4px #1f294820;
+}
+@media (max-width: 1150px) {
+  .timeframe-switcher {
+    grid-template-columns: repeat(5, 1fr);
+    width: 100%;
+    font-size: 14px;
+  }
+}
