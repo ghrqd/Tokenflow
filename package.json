@@ -2,6 +2,7 @@
   "name": "tokenflow",
   "productName": "Tokenflow",
   "version": "1.1.6",
+  "license": "GPL-3.0-only",
   "private": true,
   "type": "module",
   "main": "desktop/main.mjs",
@@ -39,6 +40,12 @@
     "directories": {
       "output": "release"
     },
+    "extraFiles": [
+      {
+        "from": "LICENSE",
+        "to": "LICENSE.Tokenflow.txt"
+      }
+    ],
     "files": [
       "dist/**",
       "desktop/**",

@@ -6,7 +6,7 @@ Tokenflow is a Windows dashboard for tracking token usage and estimating API cos
 
 Save the portable EXE anywhere and double-click it. The first window may take a few seconds to open while the app extracts its runtime. The build is unsigned, so Windows may display a publisher warning. No installation, Node.js or API key is required.
 
-You can also [build Tokenflow from source](#building-from-source).
+You can also [build Tokenflow from source](#building-from-source). Tokenflow is available under [GPL-3.0-only](#license).
 
 ## Reading the dashboard
 
@@ -84,3 +84,9 @@ npm run dist
 The portable executable is generated at `release/Tokenflow.exe`. After successful packaging, `npm run dist` creates or updates the current user's **Tokenflow** desktop shortcut and verifies its target. The shortcut opens `release/win-unpacked/Tokenflow.exe` for faster startup. Keep that folder together. Run `npm run shortcut` to restore the shortcut without rebuilding.
 
 Run `node build/make-icon.mjs` after editing the SVG mark. The build includes third-party notices for the fonts, icons and other bundled dependencies.
+
+## License
+
+Tokenflow, including the v1.1.6 release, is licensed under the [GNU General Public License, version 3 only](LICENSE) (`GPL-3.0-only`). You may use, modify and redistribute it under those terms. If you distribute a modified version, you must keep it under GPLv3 and provide the corresponding source code as the license requires.
+
+Tokenflow comes without warranty. Third-party components retain their own licenses.
