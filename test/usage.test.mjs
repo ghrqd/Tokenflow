@@ -7,22 +7,24 @@ const now = +new Date('2026-12-27T14:10:00')
 const all = { label: 'All time' }
 const data = events(parseImport([
   'timestamp,tool,model,input,output,cached,reasoning,session',
-  '2026-10-22,A,first,10,5,1,2,1',
-  '2026-12-27T13:44,B,first,30,10,22,1,1',
-  '2026-12-27T13:45,B,second,50,10,22,1,1',
-  '2026-12-27T14:00,A,second,99,1,99,0,2',
-].join('\n'),'test.csv'))
+  '2026-10-22,Codex,gpt-5.4,10,5,1,2,1',
+  '2026-12-27T13:44,Claude Code,claude-sonnet-4-5,30,10,22,1,1',
+  '2026-12-27T13:45,Claude Code,claude-opus-4-5,50,10,22,1,1',
+  '2026-12-27T14:00,Codex,gpt-5.4,99,1,99,0,2',
+].join('\n'),'test.csv').records)
 
 test('all-time totals include cache and reasoning once and namespace session IDs', () => {
   assert.deepEqual(aggregate(data), {
     total: 215, input: 189, output: 26, cached: 144, reasoning: 4, sessions:3, count:4,
   })
-  assert.deepEqual(groups(data,'model').map(m => [m.name, m.total]), [['second',160],['first',55]])
-  assert.equal(groups(data,'tool')[0].name, 'A')
+  assert.deepEqual(groups(data,'model').map(m => [m.name, m.total]), [
+    ['gpt-5.4',115], ['claude-opus-4-5',60], ['claude-sonnet-4-5',40],
+  ])
+  assert.equal(groups(data,'tool')[0].name, 'Codex')
   assert.equal(pct(1,100000), '<0.01%')
 })
 test('inclusive local date filters combine with tool filters', () => {
-  assert.equal(aggregate(filterRows(data,{ label:'Today' },'A',now)).total,100)
+  assert.equal(aggregate(filterRows(data,{ label:'Today' },'Codex',now)).total,100)
   assert.equal(aggregate(filterRows(data,{ label:'Custom',from:'2026-10-22',to:'2026-10-22' },'',now)).total,15)
 })
 test('date labels distinguish the requested span from observed activity without repeating a single day', () => {
@@ -50,12 +52,12 @@ test('calendar presets start at local midnight and include today across a year b
 test('Today groups ten-minute intervals from local midnight through the current interval', () => {
   const range = { label: 'Today' }
   const activity = events(parseImport([
-    'timestamp,tool,input,output,cached',
-    '2026-12-26T23:59:59,Tool,99,0,0',
-    '2026-12-27T00:00:00,Tool,5,1,2',
-    '2026-12-27T14:09:59,Tool,20,3,7',
-    '2026-12-27T14:10:00,Tool,11,2,9',
-  ].join('\n'), 'today.csv'))
+    'timestamp,tool,model,input,output,cached',
+    '2026-12-26T23:59:59,Gemini CLI,gemini-2.5-flash,99,0,0',
+    '2026-12-27T00:00:00,Gemini CLI,gemini-2.5-flash,5,1,2',
+    '2026-12-27T14:09:59,Gemini CLI,gemini-2.5-flash,20,3,7',
+    '2026-12-27T14:10:00,Gemini CLI,gemini-2.5-flash,11,2,9',
+  ].join('\n'), 'today.csv').records)
   const { bins, interval } = series(filterRows(activity, range, '', now), range, now)
   assert.equal(interval, '10 minutes')
   assert.equal(bins.length, 14 * 6 + 2)
@@ -69,12 +71,12 @@ test('This week stays hourly on Sunday and across local midnight on Monday', () 
   const week = { label: 'This week' }
   const monday = Date.parse('2026-12-28T00:00:00')
   const activity = events(parseImport([
-    'timestamp,tool,input,output,cached',
-    '2026-12-26T23:59:59,Tool,99,0,0',
-    '2026-12-27T00:00:00,Tool,10,2,5',
-    '2026-12-27T12:30:00,Tool,30,4,15',
-    '2026-12-28T00:00:00,Tool,2,1,1',
-  ].join('\n'), 'week.csv'))
+    'timestamp,tool,model,input,output,cached',
+    '2026-12-26T23:59:59,Gemini CLI,gemini-2.5-flash,99,0,0',
+    '2026-12-27T00:00:00,Gemini CLI,gemini-2.5-flash,10,2,5',
+    '2026-12-27T12:30:00,Gemini CLI,gemini-2.5-flash,30,4,15',
+    '2026-12-28T00:00:00,Gemini CLI,gemini-2.5-flash,2,1,1',
+  ].join('\n'), 'week.csv').records)
   const chart = at => series(filterRows(activity, week, '', at), week, at)
   const sunday = chart(now)
   assert.equal(sunday.interval, 'hour')
@@ -107,14 +109,14 @@ test('3 months clips Sunday-based weeks to the selected 92 days, including both 
   const range = { label: '3 months' }
   const yearEnd = Date.parse('2026-12-31T23:59:59')
   const activity = events(parseImport([
-    'timestamp,tool,input,output,cached',
-    '2026-09-30T23:59:59,Tool,100,0,0',
-    '2026-10-01T00:00:00,Tool,10,0,7',
-    '2026-10-03T23:59:59,Tool,1,1,0',
-    '2026-10-04T00:00:00,Tool,20,1,0',
-    '2026-12-31T23:59:59,Tool,1,2,1',
-    '2027-01-01T00:00:00,Tool,200,0,0',
-  ].join('\n'), 'records.csv'))
+    'timestamp,tool,model,input,output,cached',
+    '2026-09-30T23:59:59,Gemini CLI,gemini-2.5-flash,100,0,0',
+    '2026-10-01T00:00:00,Gemini CLI,gemini-2.5-flash,10,0,7',
+    '2026-10-03T23:59:59,Gemini CLI,gemini-2.5-flash,1,1,0',
+    '2026-10-04T00:00:00,Gemini CLI,gemini-2.5-flash,20,1,0',
+    '2026-12-31T23:59:59,Gemini CLI,gemini-2.5-flash,1,2,1',
+    '2027-01-01T00:00:00,Gemini CLI,gemini-2.5-flash,200,0,0',
+  ].join('\n'), 'records.csv').records)
   const filtered = filterRows(activity, range, '', yearEnd)
   assert.equal(filtered.length, 4)
   const { bins, interval } = series(filtered, range, yearEnd)
@@ -161,6 +163,6 @@ test('chart totals match the filtered dashboard, including cached input, for eve
   assert.ok(series([], all, now).bins.every(b => !b.total))
 })
 test('CSV export can be reimported and protects spreadsheet cells beginning with formulas', () => {
-  assert.deepEqual(events(parseImport(exportActivity(data), 'activity.csv')), data)
+  assert.deepEqual(events(parseImport(exportActivity(data), 'activity.csv').records), data)
   assert.equal(csv([['=SUM(A1)', 'one,two', 'three"four']]), "'=SUM(A1),\"one,two\",\"three\"\"four\"")
 })

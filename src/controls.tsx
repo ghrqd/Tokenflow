@@ -3,24 +3,15 @@ import { CalendarDays, Check, ChevronDown, Grid2x2, X } from 'lucide-react'
 import codex from '@lobehub/icons-static-svg/icons/codex-color.svg'
 import claude from '@lobehub/icons-static-svg/icons/claude-color.svg'
 import gemini from '@lobehub/icons-static-svg/icons/gemini-color.svg'
-import cursor from '@lobehub/icons-static-svg/icons/cursor.svg'
-import openai from '@lobehub/icons-static-svg/icons/openai.svg'
-import grok from '@lobehub/icons-static-svg/icons/grok.svg'
-import deepseek from '@lobehub/icons-static-svg/icons/deepseek-color.svg'
-import mistral from '@lobehub/icons-static-svg/icons/mistral-color.svg'
 import { localDate, midnight, shortDate, timeframes, type Range } from './usage'
 import './timeframe.css'
 
 const brands = new Map([
-  ['codex', codex], ['claude code', claude], ['claude', claude], ['anthropic', claude],
-  ['gemini cli', gemini], ['gemini', gemini],
-  ['cursor', cursor], ['openai', openai], ['chatgpt', openai], ['grok', grok],
-  ['deepseek', deepseek], ['mistral', mistral],
+  ['Codex', codex], ['Claude Code', claude], ['Gemini CLI', gemini],
 ])
 export function ToolIcon({ name, size = 24 }: { name: string, size?: number }) {
-  const logo = brands.get(name.toLowerCase())
-  return logo ? <img alt="" className="tool-icon" width={size} height={size} src={logo}/>
-    : <span className="initial" style={{ width: size, height: size, fontSize: size * .57 }}>{name[0]?.toUpperCase()}</span>
+  const logo = brands.get(name)
+  return logo ? <img alt="" className="tool-icon" width={size} height={size} src={logo}/> : null
 }
 
 type Choice = { label: string, value: string, icon?: ReactNode }

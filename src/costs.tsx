@@ -93,7 +93,6 @@ export function PriceDetails({ prices, selection, overrides, update, close }: {
         <table><thead><tr><th>Tool and model</th><th>Input</th><th>Cache read</th><th>Write</th><th>Output</th><th>Est. cost</th><th aria-label="Edit"/></tr></thead>
           <tbody>{lines.map((l,i) => <tr key={i}>
             <td><b>{prettyModel(l.model)}</b><small>{l.tool}
-              {l.price?.proxy ? ' · Qwen Plus estimate' : ''}
               {l.price?.provider === 'Custom' ? ' · Custom' : ''}
               {l.price?.above ? ' · Over ' + number(l.price.above) : ''}
             </small></td>
@@ -106,7 +105,6 @@ export function PriceDetails({ prices, selection, overrides, update, close }: {
         </table>
       </div>
       <p>Standard text API rates as of Dec 27, 2026. Each record uses its own input length, including cache hits. Reads and writes are priced separately from the remaining input. Output includes reasoning.</p>
-      {sum.proxy && <p>Qwen 3.5 and 3.6 without a variant use Qwen Plus Global rates (US). Only recorded cache hits receive the discount.</p>}
       <p>Actual charges can differ. This estimate excludes subscriptions, service tier adjustments, tool calls and cache storage. Totals use unrounded amounts.</p>
     </div>}
   </Modal>

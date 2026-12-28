@@ -13,7 +13,7 @@ export type Row = {
   session: string
 }
 
-type Summary = { count: number; tokens: number; tools: string[] }
+type Summary = { count: number; tokens: number; tools: string[]; skipped: number }
 export type Source = Summary & { tool: string; files: number; warnings: string[] }
 export type ImportInfo = Summary & { id: string; filename: string; duplicates: number }
 export type Preview = ImportInfo & { overlap: string[] }

@@ -28,19 +28,22 @@ test('uses context tiers per request with cached input included in threshold', (
 test('write durations survive CSV roundtrips and use distinct creation rates', () => {
   const row = {...base, model:'claude-sonnet-4-5-20250929', cached:80000,cacheWrite:15000,cacheWrite1h:5000,
     tool:'Claude Code', timestamp:'2026-12-15T23:00:00Z',session:'a'}
-  const parsed = parseImport(exportActivity(events([row])), 'x.csv')
+  const { records: parsed } = parseImport(exportActivity(events([row])), 'x.csv')
   const {total} = prices(parsed)
   near(total.uncached,.015)
   near(total.reads,.024)
   near(total.creation,.0375+.03)
   near(total.output,.03)
 })
-test('Qwen Plus proxy is explicit and tool and model totals reconcile', () => {
-  const p = prices([base, {...base, tool:'Claude Code', model:'qwen3.5'}, {...base, tool:'Claude Code', model:'qwen3.6'}])
-  const qwen = p.tool.get('Claude Code')
-  near(qwen.total,(10000*(.115+.276)+90000*(.012+.028)+2000*(.688+1.651))/1e6)
-  assert.match(rateNote(qwen),/Qwen Plus/)
-  assert.equal(lookup('qwen3.5-plus', 90000).proxy,undefined)
+test('Codex, Claude Code and Gemini CLI costs reconcile by tool and model across context tiers', () => {
+  const gemini = {...base, tool:'Gemini CLI', model:'gemini-2.5-pro'}
+  const p = prices([base, {...base, tool:'Claude Code', model:'claude-sonnet-4-5'},
+    gemini, {...gemini, input:210000}])
+  near(p.tool.get('Codex').total,.196)
+  near(p.tool.get('Claude Code').total,(10000*3+90000*.3+2000*15)/1e6)
+  near(p.tool.get('Gemini CLI').total,(10000*1.25+90000*.125+2000*10+120000*2.5+90000*.25+2000*15)/1e6)
+  assert.equal(p.total.priced,518000)
+  assert.equal(rateNote(p.total),'')
   for (const index of [p.tool, p.model]) near([...index.values()].reduce((s,r) => s+r.total,0),p.total.total)
 })
 test('unsupported models stay unpriced with partial coverage clearly marked', () => {
@@ -51,11 +54,14 @@ test('unsupported models stay unpriced with partial coverage clearly marked', ()
   near(p.total.total,.196)
 })
 test('custom prices apply only to the specified model and tool and can be zero', () => {
-  const override = {tool:'Codex',model:base.model,rate:{input:0,cached:0,output:0,write:0,write1h:0}}
+  const override = {tool:'Codex',model:'Unknown',rate:{input:0,cached:0,output:0,write:0,write1h:0}}
   assert.equal(validOverrides([override]),true)
   assert.equal(validOverrides([{...override,rate:{...override.rate,output:-1}}]),false)
-  const p = prices([base,{...base,tool:'Other'}],[override])
-  assert.equal(costLabel(p.tool.get('Codex')),'$0.00')
+  const unknown = {...base,model:'Unknown'}
+  const p = prices([base,unknown,{...unknown,tool:'Claude Code'}],[override])
+  assert.equal(costLabel(p.model.get('Unknown')),'$0.00')
+  assert.equal(p.tool.get('Claude Code').missing,102000)
+  assert.equal(rateNote(p.tool.get('Codex')),'Custom rates')
   near(p.total.total,.196)
 })
 
@@ -77,12 +83,12 @@ test('chart charges each request at its own tier and splits cache reads and writ
 })
 
 test('chart distinguishes free, missing, partial and empty intervals when a custom rate changes', () => {
-  const model = 'Local model'
+  const model = 'Unknown'
   const rows = events([
     request('2026-12-31T00:00:00', {model}),
-    request('2026-12-31T00:10:00', {model, tool:'Other'}),
+    request('2026-12-31T00:10:00', {model, tool:'Claude Code'}),
     request('2026-12-31T00:20:00'),
-    request('2026-12-31T00:21:00', {model, tool:'Other'}),
+    request('2026-12-31T00:21:00', {model, tool:'Claude Code'}),
   ])
   const rate = {input:0, cached:0, output:0, write:0, write1h:0}
   const { bins, costs } = series(rows, today, now, [{tool:'Codex', model, rate}])
@@ -108,15 +114,15 @@ test('chart retains sub-cent charges within and across intervals', () => {
 test('cost chart and dashboard agree across date ranges and tool filters', () => {
   const rows = events([
     request('2026-03-10T08:45:00'),
-    request('2026-10-03T23:59:59', {tool:'Claude Code', model:'qwen3.5'}),
+    request('2026-10-03T23:59:59', {tool:'Claude Code', model:'claude-sonnet-4-5'}),
     request('2026-12-27T00:00:00'),
-    request('2026-12-31T00:15:00', {tool:'Claude Code', model:'qwen3.6'}),
+    request('2026-12-31T00:15:00', {tool:'Gemini CLI', model:'gemini-2.5-flash'}),
     request('2026-12-31T00:25:00', {model:'Unknown'}),
   ])
   const ranges = [...timeframes, 'All time'].map(label => ({label}))
   ranges.push({label:'Custom', from:'2026-10-01', to:'2026-12-27'})
   for (const range of ranges) {
-    for (const tool of ['', 'Codex', 'Claude Code']) {
+    for (const tool of ['', 'Codex', 'Claude Code', 'Gemini CLI']) {
       const filtered = filterRows(rows, range, tool, now)
       const { bins, costs } = series(filtered, range, now)
       const expected = prices(filtered).total

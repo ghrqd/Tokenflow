@@ -11,7 +11,7 @@ export type Rate = {
   write1h: number
 }
 export type Override = { tool: string, model: string, rate: Rate }
-export type Price = Rate & { provider: string, above: number, proxy?: string }
+export type Price = Rate & { provider: string, above: number }
 type Tier = [above: number, input: number, cached: number, output: number, write?: number, write1h?: number]
 const catalog = new Map<string, Price[]>()
 function register(provider: string, ids: string, ...tiers: Tier[]) {
@@ -59,14 +59,6 @@ register('Google','gemini-2.5-pro', [0,1.25,.125,10], [200000,2.5,.25,15])
 register('Google','gemini-2.5-flash', [0,.3,.03,2.5])
 register('Google','gemini-2.5-flash-lite', [0,.1,.01,.4])
 
-// Alibaba Cloud Model Studio Global (US). Use explicit cache read/write prices.
-register('Alibaba Cloud','qwen3.5-plus', [0,.115,.012,.688,.143], [128000,.287,.029,1.72,.358], [256000,.573,.057,3.44,.717])
-register('Alibaba Cloud','qwen3.6-plus', [0,.276,.028,1.651,.344], [256000,1.101,.111,6.602,1.376])
-for (const model of ['qwen3.5', 'qwen3.6']) {
-  const proxy = model + '-plus'
-  catalog.set(model, catalog.get(proxy)!.map(rate => ({ ...rate, proxy })))
-}
-
 export const rateFields = ['input','cached','output','write','write1h'] as const
 export function validOverrides(value: unknown): value is Override[] {
   return Array.isArray(value) && value.every(o => typeof o?.tool === 'string' && typeof o.model === 'string' &&
@@ -74,7 +66,7 @@ export function validOverrides(value: unknown): value is Override[] {
 }
 
 function normalize(model: string) {
-  const id = model.trim().toLowerCase().replace(/^(openai|anthropic|google|alibaba|qwen|models)\//,'')
+  const id = model.trim().toLowerCase().replace(/^(openai|anthropic|google|models)\//,'')
     .replace(/-(?:20\d\d-?\d\d-?\d\d)$/, '').replace(/[\s_]+/g, '-')
   return id.startsWith('claude-') ? id.replaceAll('.', '-') : id
 }
@@ -95,7 +87,7 @@ export function charge(row: Row, rate: Rate) {
 }
 
 function empty() {
-  return { uncached: 0, reads: 0, creation: 0, output: 0, total: 0, priced: 0, missing: 0, proxy: false, custom: false }
+  return { uncached: 0, reads: 0, creation: 0, output: 0, total: 0, priced: 0, missing: 0, custom: false }
 }
 export type Estimate = ReturnType<typeof empty>
 export type Line = { tool: string, model: string, price?: Price, estimate: Estimate, writes: number, hour: number }
@@ -109,7 +101,6 @@ function add(target: Estimate, value: Estimate) {
   target.total += value.total
   target.priced += value.priced
   target.missing += value.missing
-  target.proxy ||= value.proxy
   target.custom ||= value.custom
 }
 
@@ -148,7 +139,6 @@ export function prices<T extends Row>(rows: T[], overrides: Override[] = [], onP
     subtotal.output += cost.output
     subtotal.total += cost.total
     subtotal.priced += tokens
-    subtotal.proxy ||= !!price.proxy
     subtotal.custom ||= price.provider === 'Custom'
   }
   const tool = new Map<string, Estimate>(), model = new Map<string, Estimate>()
@@ -169,6 +159,5 @@ export const dollars = (value: number) => value > 0 && value < .005 ? '<$0.01' :
 export const costLabel = (item: Estimate) => item.priced ? dollars(item.total) : '—'
 export const rateNote = (item: Estimate) => [
   item.missing ? item.priced ? 'Partial estimate' : 'No rate' : '',
-  item.proxy ? 'Qwen Plus estimate' : '',
   item.custom ? 'Custom rates' : '',
 ].filter(Boolean).join(' · ')

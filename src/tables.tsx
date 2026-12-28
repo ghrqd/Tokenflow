@@ -71,7 +71,7 @@ export function Breakdown({ rows, sources, tool, save, inspect, costs, showPrice
         </tr>)}
         {missing.map(s => <tr key={s.tool} className="missing">
           <td><span className="name"><ToolIcon name={s.tool} size={24}/>{s.tool}</span></td>
-          <td colSpan={7}>No token counts in local logs</td></tr>)}
+          <td colSpan={7}>No supported usage in local logs</td></tr>)}
       </tbody></table>
     </div>
     {!items.length && !missing.length && <div className="blank">No usage matches these filters.</div>}

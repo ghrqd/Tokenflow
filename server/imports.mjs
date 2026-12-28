@@ -1,4 +1,5 @@
 import Papa from 'papaparse'
+import { canonicalTool, isNativeModel } from './models.mjs'
 
 // Headers are case-insensitive and may be camelCase, spaced or snake_case.
 const aliases = new Map([
@@ -13,8 +14,6 @@ const aliases = new Map([
   ['reasoning', ['reasoning', 'reasoningtokens', 'reasoningoutputtokens']],
   ['session', ['session', 'sessionid', 'conversationid']],
   ['total', ['total', 'totaltokens']],
-  ['write', ['inputwcachewrite']],
-  ['plain', ['inputwocachewrite']],
 ].flatMap(([key, names]) => names.map(name => [name, key])))
 
 function fail(row, message) {
@@ -71,17 +70,13 @@ function timestamp(value, row) {
 function normalize(keys, values, row) {
   const item = Object.create(null)
   keys.forEach((key, i) => { if (key) item[key] = values[i] })
-  const cursor = 'write' in item || 'plain' in item
-  if (cursor && ('input' in item || !('write' in item && 'plain' in item && 'cached' in item))) {
-    fail(row, 'For Cursor use both split input columns and Cache Read, without a separate input column.')
-  }
-  const cached = count(item.cached, 'cached', row, !cursor)
-  // Cursor reports regular input, cache writes, and cache reads separately.
-  const cacheWrite = count(cursor ? item.write : item.cacheWrite, 'cacheWrite', row, !cursor)
+  const tool = canonicalTool(label(item.tool, 'tool', row, ''))
+  const model = label(item.model, 'model', row, '')
+  if (!isNativeModel({ tool, model })) return null
+  const cached = count(item.cached, 'cached', row, true)
+  const cacheWrite = count(item.cacheWrite, 'cacheWrite', row, true)
   const cacheWrite1h = count(item.cacheWrite1h, 'cacheWrite1h', row, true)
-  const input = cursor
-    ? cacheWrite + count(item.plain, 'uncached input', row) + cached
-    : count(item.input, 'input', row)
+  const input = count(item.input, 'input', row)
   const output = count(item.output, 'output', row)
   const reasoning = count(item.reasoning, 'reasoning', row, true)
   if (cached > input) fail(row, 'Cached tokens cannot exceed input tokens.')
@@ -94,9 +89,7 @@ function normalize(keys, values, row) {
   }
   return {
     timestamp: timestamp(item.timestamp, row),
-    tool: label(item.tool, 'tool', row, cursor ? 'Cursor' : undefined),
-    model: label(item.model, 'model', row, 'Unknown'),
-    input, output, cached, reasoning,
+    tool, model, input, output, cached, reasoning,
     ...(cacheWrite ? { cacheWrite } : {}),
     ...(cacheWrite1h ? { cacheWrite1h } : {}),
     session: label(item.session, 'session', row, ''),
@@ -133,15 +126,16 @@ function parseJson(text) {
 export function parseImport(text, filename) {
   if (typeof text !== 'string' || !text.trim()) throw new Error('The file is empty.')
   text = text.replace(/^\uFEFF/, '')
-  let records
-  if (/\.csv$/i.test(filename)) records = parseCsv(text)
-  else if (/\.json$/i.test(filename)) records = parseJson(text)
+  let rows
+  if (/\.csv$/i.test(filename)) rows = parseCsv(text)
+  else if (/\.json$/i.test(filename)) rows = parseJson(text)
   else throw new Error('Choose a CSV or JSON file.')
-  if (!records.length) throw new Error('Add at least one usage record.')
+  if (!rows.length) throw new Error('Add at least one usage record.')
+  const records = rows.filter(Boolean)
   let total = 0
   for (const record of records) {
     total += record.input + record.output
     if (!Number.isSafeInteger(total)) throw new Error('The token total is too large.')
   }
-  return records
+  return { records, skipped: rows.length - records.length }
 }

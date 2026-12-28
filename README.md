@@ -1,13 +1,12 @@
 # Tokenflow
 
-Tokenflow is a Windows dashboard for tracking AI token usage and estimating API costs. It reads local logs from Codex, Claude Code and Gemini CLI and accepts CSV and JSON imports from other tools. Your usage data stays on your computer.
+Tokenflow is a Windows dashboard for tracking token usage and estimating API costs for **Codex**, **Claude Code** and **Gemini CLI**. Your usage data stays on your computer.
 
-[Build Tokenflow from source](#building-from-source) to run the app or create both Windows builds.
+**[Download Tokenflow.exe for Windows x64](https://github.com/ghrqd/Tokenflow/releases/latest/download/Tokenflow.exe)** · [Release notes and checksum](https://github.com/ghrqd/Tokenflow/releases/latest)
 
-- **Desktop** — The Tokenflow shortcut opens `release/win-unpacked/Tokenflow.exe` for the fastest launch. Keep the files in that folder together.
-- **Portable** — Move `release/Tokenflow.exe` independently. It extracts its runtime each time it starts.
+Save the portable EXE anywhere and double-click it. The first window may take a few seconds to open while the app extracts its runtime. The build is unsigned, so Windows may display a publisher warning. No installation, Node.js or API key is required.
 
-Both builds are unsigned and run on 64-bit Windows without Node.js, a browser, or an API key.
+You can also [build Tokenflow from source](#building-from-source).
 
 ## Reading the dashboard
 
@@ -21,6 +20,8 @@ Both builds are unsigned and run on 64-bit Windows without Node.js, a browser, o
 - **Data sources** lists detected local logs, missing metrics, and imported files. The refresh icon updates the data immediately. The app also rescans every minute while visible.
 
 ## How totals work
+
+Tokenflow matches the model name to its tool. Codex counts GPT, Codex and o-series models, Claude Code counts Claude models, and Gemini CLI counts Gemini models. Rows with missing, unrecognized or mismatched names are excluded from totals, charts, activity, costs and exports. **Data sources** shows how many rows were skipped. A recognized model without a built-in price still counts toward token usage.
 
 Total tokens equal input plus output. Cache reads are already included in input and reasoning is included in output. Optional cache or reasoning counts can be zero if a log omits them. Claude cache writes are included in input. Repeated Codex counters and archived copies are deduplicated. Distinct agent sessions contribute their own measured usage. Session counts include only records with a session ID.
 
@@ -39,7 +40,6 @@ The built-in offline rate snapshot was checked on December 27, 2026.
 - [OpenAI API pricing](https://developers.openai.com/api/docs/pricing?latest-pricing-expanded=true&site_locale=en) includes cache pricing and per-request context tiers. Supported flagship models switch to long rates above 272,000 input tokens, including cached input.
 - [Anthropic API pricing](https://platform.claude.com/docs/en/about-claude/pricing) covers separate five-minute and one-hour cache writes.
 - [Gemini API pricing](https://ai.google.dev/gemini-api/docs/pricing) and [Google Cloud pricing](https://cloud.google.com/model-garden/pricing?hl=en_GB) supply supported Google model rates.
-- Generic `qwen3.5` and `qwen3.6` labels use the corresponding [Qwen 3.5 Plus](https://www.alibabacloud.com/help/en/model-studio/qwen3-5-plus) and [Qwen 3.6 Plus](https://www.alibabacloud.com/help/en/model-studio/qwen3-6-plus) Global rates for US Virginia, including explicit cache rates. The dashboard marks this approximation as **Qwen Plus estimate**.
 
 ## Local data
 
@@ -55,16 +55,18 @@ The app does not modify source logs. It caches Codex token counts, models, times
 
 Imported usage and its filename persist under `%APPDATA%\Tokenflow\imports` as JSON. Removing an import leaves its original file intact. Exported activity includes session identifiers. Use an opaque label for imported session IDs.
 
-## Adding another tool
+## Importing usage
 
-Choose **Import data**. Download the CSV template or use a JSON array of records. Files may be up to 32 MB. The required columns are `timestamp`, `tool`, `input` and `output`. For instance, this row records 1,250 tokens.
+Choose **Import data**. Download the CSV template or use a JSON array of records. Files may be up to 32 MB. Each row needs `timestamp`, `tool`, `model`, `input` and `output`. The preview shows how many rows match the supported tools and models and how many will be skipped.
 
 ```csv
 timestamp,tool,model,input,output,cached,reasoning,session
-2026-06-01T12:30:00Z,Example,Example model,1000,250,300,50,a1
+2026-06-01T12:30:00Z,Codex,gpt-5.4,1000,250,300,50,a1
+2026-06-01T12:31:00Z,Claude Code,claude-sonnet-4-5,800,180,100,0,b2
+2026-06-01T12:32:00Z,Gemini CLI,gemini-2.5-flash,500,90,200,20,c3
 ```
 
-Use ISO timestamps with a time zone or local dates in YYYY-MM-DD form. All token counts must be nonnegative whole numbers. The optional `cacheWrite` column gives total writes included in input. The optional `cacheWrite1h` column gives the one-hour subset of those writes. The `cached` column gives cache reads included in input. The importer also accepts Cursor CSV exports with separate input, cache write, cache read, and output counts.
+Use ISO timestamps with a time zone or local dates in YYYY-MM-DD form. All token counts must be nonnegative whole numbers. The optional `cacheWrite` column gives total writes included in input. The optional `cacheWrite1h` column gives the one-hour subset of those writes. The `cached` column gives cache reads included in input.
 
 Check the preview before importing. Exact matches between files count once. Intentionally repeated rows within the same file retain their multiplicity. Changes to the timestamp, tool, model, counts, or session ID can prevent a match. Avoid importing overlapping daily summaries and individual events from the same source.
 
@@ -79,6 +81,6 @@ npm start
 npm run dist
 ```
 
-The portable executable is generated in `release`. After successful packaging, `npm run dist` creates or updates the current user's **Tokenflow** desktop shortcut and verifies its target. Run `npm run shortcut` to restore the shortcut without rebuilding.
+The portable executable is generated at `release/Tokenflow.exe`. After successful packaging, `npm run dist` creates or updates the current user's **Tokenflow** desktop shortcut and verifies its target. The shortcut opens `release/win-unpacked/Tokenflow.exe` for faster startup. Keep that folder together. Run `npm run shortcut` to restore the shortcut without rebuilding.
 
 Run `node build/make-icon.mjs` after editing the SVG mark. The build includes third-party notices for the fonts, icons and other bundled dependencies.

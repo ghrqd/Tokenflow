@@ -143,7 +143,7 @@ function App() {
       {!data && !failure && <div className="loading" role="status"><LoaderCircle className="spin" size={27}/>Reading token counts from your local tools…</div>}
       {data && (page === 2 ? <Sources data={data} open={() => setModal(true)} remove={async id => { await changeImport('remove',id) }}/> :
         page === 1 ? <Activity key={tool + JSON.stringify(range)} rows={filtered} initialQuery={search} save={save}/> : <>
-          {!records.length && <div className="notice">No usage recorded yet. Import a file or check your local tools.<button onClick={() => navigate(2)}>Data sources</button></div>}
+          {!records.length && <div className="notice">No supported usage found. Check your local logs or import a file.<button onClick={() => navigate(2)}>Data sources</button></div>}
           <Metrics rows={filtered} bins={trend.bins} cost={<CostMetric estimate={costs.total} open={() => setSelection('all')}/>}/>
           <div className="charts">
             <ActivityChart {...trend} hasRows={!!filtered.length} openRates={() => setSelection('all')}/>

@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path'
 import test from 'node:test'
 import { readClaude, readGemini } from '../server/tools.mjs'
 
+const claudeModel = 'claude-sonnet-4-5'
 const timestamp = '2026-03-11T05:00:00.000Z'
 const later = '2026-03-11T05:01:00.000Z'
 
@@ -33,7 +34,7 @@ test('Claude uses the final snapshot per message and includes both cache counter
   const { home, put } = await fixture(t)
   const initial = {
     type: 'assistant', sessionId: 'private-session', timestamp,
-    message: { id: 'a', model: 'qwen', content: 'private-text', usage: { input_tokens: 500, output_tokens: 0 } },
+    message: { id: 'a', model: claudeModel, content: 'private-text', usage: { input_tokens: 500, output_tokens: 0 } },
   }
   const usage = { input_tokens: 100, cache_read_input_tokens: 30, cache_creation_input_tokens: 5, output_tokens: 40 }
   const final = { ...initial, timestamp: later, message: { ...initial.message, usage } }
@@ -49,7 +50,7 @@ test('Claude uses the final snapshot per message and includes both cache counter
   const [{ session, ...row }] = result.records
   assert.ok(session)
   assert.deepEqual(row, {
-    tool: 'Claude Code', model: 'qwen', timestamp: later,
+    tool: 'Claude Code', model: claudeModel, timestamp: later,
     input: 135, output: 40, cached: 30, cacheWrite: 5, reasoning: 0,
   })
   assert.doesNotMatch(JSON.stringify(result), /private/)
@@ -62,8 +63,8 @@ test('Claude distinguishes write lifetimes without adding the aggregate twice', 
     cache_creation: { ephemeral_5m_input_tokens: 18, ephemeral_1h_input_tokens: 9 },
   }
   await put('.claude/projects/test/log.jsonl', [
-    { type: 'assistant', timestamp, message: { id: 'a', usage: { ...usage, cache_creation_input_tokens: 27 } } },
-    { type: 'assistant', timestamp: later, message: { id: 'b', usage } },
+    { type: 'assistant', timestamp, message: { id: 'a', model: claudeModel, usage: { ...usage, cache_creation_input_tokens: 27 } } },
+    { type: 'assistant', timestamp: later, message: { id: 'b', model: claudeModel, usage } },
   ])
   const { records, warnings } = await readClaude(home)
   assert.deepEqual(warnings, [])
@@ -78,11 +79,11 @@ test('Claude distinguishes write lifetimes without adding the aggregate twice', 
 
 test('unreadable lines and bad counters are skipped without leaking contents or losing valid rows', async t => {
   const { home, put } = await fixture(t)
-  const event = { type: 'assistant', timestamp, message: { usage: { input_tokens: 2, output_tokens: 3 } } }
+  const event = { type: 'assistant', timestamp, message: { model: claudeModel, usage: { input_tokens: 2, output_tokens: 3 } } }
   await put('.claude/projects/test/log.jsonl', [
     '{"content": "secret"', null, { ...event, timestamp: 'invalid' },
-    { ...event, message: { usage: { input_tokens: -2, output_tokens: 3 } } },
-    { ...event, message: { usage: { input_tokens: '4', output_tokens: 3 } } }, event,
+    { ...event, message: { ...event.message, usage: { input_tokens: -2, output_tokens: 3 } } },
+    { ...event, message: { ...event.message, usage: { input_tokens: '4', output_tokens: 3 } } }, event,
   ])
   const result = await readClaude(home)
   assert.equal(result.records.length, 1)
@@ -95,7 +96,7 @@ test('Gemini handles migrated JSON, JSONL revisions, checkpoints and nested suba
   const { home, put } = await fixture(t)
   const folder = '.gemini/tmp/project/chats/'
   const event = {
-    type: 'gemini', model: 'gemini-test', id: 'm1', timestamp, content: 'private-text',
+    type: 'gemini', model: 'gemini-2.5-flash', id: 'm1', timestamp, content: 'private-text',
     tokens: { input: 58, output: 5, cached: 10, thoughts: 7, tool: 20, total: 90 },
   }
   await put(folder + 'session-1.json', { sessionId: 'session', messages: [event] })
@@ -113,7 +114,7 @@ test('Gemini handles migrated JSON, JSONL revisions, checkpoints and nested suba
   for (const { session, ...row } of result.records) {
     assert.ok(session)
     assert.deepEqual(row, {
-      tool: 'Gemini CLI', model: 'gemini-test', timestamp,
+      tool: 'Gemini CLI', model: 'gemini-2.5-flash', timestamp,
       input: 78, output: 12, cached: 10, reasoning: 7,
     })
   }

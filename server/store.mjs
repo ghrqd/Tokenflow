@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { readCodex } from './codex.mjs'
 import { readClaude, readGemini } from './tools.mjs'
 import { parseImport } from './imports.mjs'
+import { isNativeModel } from './models.mjs'
 
 const readers = [
   ['Codex', readCodex], ['Claude Code', readClaude], ['Gemini CLI', readGemini],
@@ -48,14 +49,18 @@ export class UsageStore {
   async scan() {
     const local = await Promise.all(readers.map(async ([tool, read]) => {
       try {
-        return { tool, ...await read(this.home, this.cacheDir) }
+        // Filter after extraction so cumulative counters, revisions and cached
+        // logs are treated the same as fresh scans.
+        const result = await read(this.home, this.cacheDir)
+        const records = result.records.filter(isNativeModel)
+        return { tool, ...result, records, skipped: result.records.length - records.length }
       } catch {
-        return { tool, files: 0, warnings: ['Could not read local usage logs.'], records: [] }
+        return { tool, files: 0, warnings: ['Could not read local usage logs.'], records: [], skipped: 0 }
       }
     }))
     const records = local.flatMap(item => item.records)
-    const sources = local.map(({ tool, files, warnings, records }) =>
-      ({ tool, files, warnings, ...summarize(records) }))
+    const sources = local.map(({ tool, files, warnings, records, skipped }) =>
+      ({ tool, files, warnings, skipped, ...summarize(records) }))
     const warnings = []
     const files = []
     try {
@@ -66,7 +71,7 @@ export class UsageStore {
           const text = await readFile(join(this.directory, name), 'utf8')
           const { added, filename } = JSON.parse(text)
           if (typeof filename !== 'string' || !Number.isFinite(added)) throw Error()
-          files.push({ id: name.slice(0, -5), filename, added, records: parseImport(text, name) })
+          files.push({ id: name.slice(0, -5), filename, added, ...parseImport(text, name) })
         } catch {
           warnings.push('An imported file could not be read. Its usage is excluded.')
         }
@@ -90,14 +95,14 @@ export class UsageStore {
 
   preview(text, filename) {
     this.pending = null
-    const records = parseImport(text, filename)
+    const { records, skipped } = parseImport(text, filename)
     if (!this.index.size && this.records?.length) addUnique(this.index, this.records)
     const fresh = addUnique(new Map(this.index), records)
     const existing = new Set(this.records?.map(row => row.tool))
     const id = randomUUID()
     if (fresh.length) this.pending = { id, filename, records }
     return {
-      id, filename, ...summarize(fresh),
+      id, filename, skipped, ...summarize(fresh),
       duplicates: records.length - fresh.length,
       overlap: [...new Set(fresh.map(row => row.tool))].filter(tool => existing.has(tool)),
     }
