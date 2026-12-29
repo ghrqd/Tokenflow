@@ -10,7 +10,7 @@ test('CSV template supports BOM, quoted values, commas and explicit zones', () =
     '2026-01-01T01:02:03+02:00,"codex",gpt-5.4,"1,200",40,1000,7,"s1, ""test"""\r\n'
   assert.deepEqual(parseImport(csv, 'USAGE.CSV').records, [{
     timestamp: '2025-12-31T23:02:03.000Z', tool: 'Codex', model: 'gpt-5.4', input: 1200,
-    output: 40, cached: 1000, reasoning: 7, session: 's1, "test"',
+    output: 40, cached: 1000, reasoning: 7, session: 'd95574d4fbc7052d4d5b',
   }])
 })
 
@@ -33,7 +33,7 @@ test('JSON accepts records wrapper and common aliases, dropping unneeded fields'
   }] }
   assert.deepEqual(parseImport(JSON.stringify(data), 'records.json').records, [{
     timestamp: '2024-02-29T23:30:12.123Z', tool: 'Gemini CLI', model: 'gemini-2.5-flash',
-    input: 200, output: 80, cached: 50, reasoning: 70, session: 'abc',
+    input: 200, output: 80, cached: 50, reasoning: 70, session: '5cc6f266fd8cf6d183f8',
   }])
 })
 

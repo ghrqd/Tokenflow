@@ -1,4 +1,6 @@
-import { readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, readFileSync, writeFileSync } from 'node:fs'
+
+for (const asset of ['mark.svg', 'icon.png']) copyFileSync('public/' + asset, 'dist/' + asset)
 
 const licenses = ['react', 'react-dom', 'lucide-react', '@fontsource-variable/inter',
   '@fontsource-variable/manrope', 'papaparse'].map(pkg =>

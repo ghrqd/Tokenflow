@@ -127,7 +127,7 @@ test('a fresh reader reuses only matching source files and prunes removed logs',
   const { home, path, archive } = await fixture(t)
   const directory = join(home, 'usage-cache')
   const indexPath = join(directory, 'codex-usage.zst')
-  await writeFile(path, meta('secret-id', { cwd: 'secret-dir' }) + context('model')
+  await writeFile(path, meta('secret-id', { cwd: 'secret-dir' }) + context('gpt-5.4')
     + line(2, 'response_item', { text: 'secret-text' })
     + count(3, { ...usage(50, 5, 40, 1), cache_write_input_tokens: 2 }))
   await writeFile(archive + '.zst', zstdCompressSync(meta('secret-archived') + count(4, usage(18, 4))))

@@ -1,10 +1,19 @@
-import { app, BrowserWindow, dialog, ipcMain, nativeTheme, session } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, nativeTheme, protocol, session } from 'electron'
 import { basename, join } from 'node:path'
-import { readFile, rename, stat, writeFile } from 'node:fs/promises'
+import { readLimited, writeLocal } from '../server/files.mjs'
+import { ImportError } from '../server/imports.mjs'
 import { createRendererScan, UsageStore } from '../server/store.mjs'
+import { cleanRates, dashboard, ratesLimit, scheme, secureSession, trustedSender } from './security.mjs'
 
 app.setName('Tokenflow')
 app.setAppUserModelId('local.tokenflow.dashboard')
+app.commandLine.appendSwitch('disable-background-networking')
+if (app.isPackaged) {
+  for (const name of ['remote-debugging-port', 'remote-debugging-pipe', 'remote-debugging-address']) {
+    app.commandLine.removeSwitch(name)
+  }
+}
+protocol.registerSchemesAsPrivileged([{ scheme, privileges: { standard: true, secure: true } }])
 let win
 
 const appearance = {
@@ -19,7 +28,10 @@ if (!app.requestSingleInstanceLock()) {
     if (win?.isMinimized()) win.restore()
     win?.focus()
   })
-  app.whenReady().then(createWindow)
+  app.whenReady().then(createWindow).catch(() => {
+    dialog.showErrorBox('Tokenflow', 'Could not open the local dashboard.')
+    app.quit()
+  })
   app.on('window-all-closed', () => app.quit())
 }
 
@@ -27,15 +39,13 @@ async function createWindow() {
   const root = app.getAppPath()
   const themeFile = join(app.getPath('userData'), 'theme.txt')
   const rateFile = join(app.getPath('userData'), 'rates.json')
-  const preference = await readFile(themeFile, 'utf8').catch(() => '')
-  const theme = preference.trim() === 'light' ? 'light' : 'dark'
+  const preference = await readLimited(themeFile, 64).catch(() => '')
+  const theme = preference.toString().trim() === 'light' ? 'light' : 'dark'
   nativeTheme.themeSource = theme
   const userData = app.getPath('userData')
   const store = new UsageStore(join(userData, 'imports'), undefined, join(userData, 'usage-cache'))
-  const settings = session.defaultSession
-  settings.setPermissionRequestHandler((_contents, _name, allow) => allow(false))
-  settings.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] },
-    (_details, callback) => callback({ cancel: true }))
+  const settings = session.fromPartition('tokenflow', { cache: false })
+  secureSession(settings, join(root, 'dist'))
   win = new BrowserWindow({
     width: 1440, height: 972, minWidth: 870, minHeight: 620, show: false,
     title: 'Tokenflow', autoHideMenuBar: true,
@@ -44,17 +54,26 @@ async function createWindow() {
     icon: join(root, 'dist/icon.png'),
     webPreferences: {
       preload: join(root, 'desktop/preload.cjs'), contextIsolation: true,
-      sandbox: true, nodeIntegration: false, webviewTag: false,
+      sandbox: true, nodeIntegration: false, webviewTag: false, webSecurity: true,
+      session: settings, devTools: !app.isPackaged, spellcheck: false, disableDialogs: true,
     },
   })
   win.setMenu(null)
+  win.webContents.setWebRTCIPHandlingPolicy('disable_non_proxied_udp')
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   win.webContents.on('will-navigate', event => event.preventDefault())
+  win.webContents.on('will-frame-navigate', event => event.preventDefault())
+  win.webContents.on('will-redirect', event => event.preventDefault())
 
   function handle(channel, fn) {
     ipcMain.handle(channel, async (event, ...args) => {
-      if (event.senderFrame !== win.webContents.mainFrame) throw Error('Unknown window.')
-      return fn(...args)
+      if (!trustedSender(event, win.webContents)) throw Error('Unknown window.')
+      try {
+        return await fn(...args)
+      } catch {
+        // Filesystem and parser errors may contain local paths or file contents.
+        throw Error('Local operation failed.')
+      }
     })
   }
   handle('set-theme', async value => {
@@ -63,7 +82,7 @@ async function createWindow() {
     win.setBackgroundColor(appearance[value].backgroundColor)
     win.setTitleBarOverlay(appearance[value].titleBarOverlay)
     try {
-      await writeFile(themeFile, value, 'utf8')
+      await writeLocal(themeFile, value)
       return true
     } catch {
       return false
@@ -71,23 +90,21 @@ async function createWindow() {
   })
   handle('get-rates', async () => {
     try {
-      return JSON.parse(await readFile(rateFile, 'utf8'))
+      return cleanRates(JSON.parse((await readLimited(rateFile, ratesLimit)).toString('utf8')))
     } catch (error) {
       if (error.code === 'ENOENT') return []
       throw error
     }
   })
   handle('save-rates', async rates => {
-    const text = JSON.stringify(rates)
-    if (!Array.isArray(rates) || text.length > 1024 * 1024) throw Error('Invalid rates.')
-    await writeFile(rateFile + '.tmp', text, 'utf8')
-    await rename(rateFile + '.tmp', rateFile)
+    await writeLocal(rateFile, JSON.stringify(cleanRates(rates)))
   })
   // Send one string through the sandbox bridge to avoid a costly deep copy
   // of every property on tens of thousands of individual usage records.
   const scan = createRendererScan(store)
   let startupScan
   handle('scan', async revision => {
+    if (revision !== undefined && !Number.isSafeInteger(revision)) throw Error('Invalid revision.')
     const initial = startupScan
     startupScan = undefined
     return (await initial) ?? scan(revision)
@@ -99,17 +116,18 @@ async function createWindow() {
     })
     if (result.canceled) return null
     const path = result.filePaths[0]
+    if (!/\.(csv|json)$/i.test(path)) return { error: 'Choose a CSV or JSON file.' }
     let text
     try {
-      if ((await stat(path)).size > 32 * 1024 ** 2) return { error: 'Choose a file up to 32 MB.' }
-      text = await readFile(path, 'utf8')
-    } catch {
-      return { error: 'Could not open the selected file.' }
+      text = (await readLimited(path, 32 * 1024 ** 2)).toString('utf8')
+    } catch (error) {
+      if (error.code === 'EFBIG') return { error: 'Choose a file up to 32 MB.' }
+      return { error: 'Choose a readable local file outside linked folders.' }
     }
     try {
       return store.preview(text, basename(path))
     } catch (error) {
-      return { error: error.message }
+      return { error: error instanceof ImportError ? error.message : 'Could not read this usage file.' }
     }
   })
   handle('commit', id => store.commit(id))
@@ -121,11 +139,11 @@ async function createWindow() {
       filters: [{ name: 'CSV', extensions: ['csv'] }],
     })
     if (result.canceled || !result.filePath.toLowerCase().endsWith('.csv')) return false
-    await writeFile(result.filePath, '\uFEFF' + text, 'utf8')
+    await writeLocal(result.filePath, '\uFEFF' + text)
     return true
   })
   win.once('ready-to-show', () => win.show())
-  const loading = win.loadFile(join(root, 'dist/index.html'))
+  const loading = win.loadURL(dashboard)
   // Read usage while Chromium is starting. A failed prefetch is retried by
   // the first renderer request, where normal error reporting is available.
   startupScan = scan().catch(() => null)

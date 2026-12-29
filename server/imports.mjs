@@ -1,5 +1,9 @@
+import { hash } from 'node:crypto'
 import Papa from 'papaparse'
 import { canonicalTool, isNativeModel } from './models.mjs'
+
+// Only these messages may cross the IPC boundary. Keep input values out.
+export class ImportError extends Error {}
 
 // Headers are case-insensitive and may be camelCase, spaced or snake_case.
 const aliases = new Map([
@@ -17,7 +21,7 @@ const aliases = new Map([
 ].flatMap(([key, names]) => names.map(name => [name, key])))
 
 function fail(row, message) {
-  throw new Error(`Row ${row}: ${message}`)
+  throw new ImportError(`Row ${row}: ${message}`)
 }
 
 function keysFor(headers, row) {
@@ -87,24 +91,38 @@ function normalize(keys, values, row) {
   if (item.total != null && item.total !== '' && count(item.total, 'total', row) !== input + output) {
     fail(row, 'Total tokens must equal input plus output.')
   }
+  const session = label(item.session, 'session', row, '')
   return {
     timestamp: timestamp(item.timestamp, row),
     tool, model, input, output, cached, reasoning,
     ...(cacheWrite ? { cacheWrite } : {}),
     ...(cacheWrite1h ? { cacheWrite1h } : {}),
-    session: label(item.session, 'session', row, ''),
+    // Tokenflow exports already contain 20-hex identifiers. Keep those stable
+    // on reimport and never copy free-form session names into the dashboard.
+    session: !session || /^[a-f0-9]{20}$/.test(session) ? session :
+      hash('sha256', 'import/' + tool + '/' + session, 'hex').slice(0, 20),
   }
 }
 
 function parseCsv(text) {
-  const { data, errors } = Papa.parse(text, { delimiter: ',', skipEmptyLines: true })
-  if (errors.length) fail((errors[0].row ?? 0) + 1, 'Check CSV quoting.')
-  if (!data.length) return []
-  const keys = keysFor(data[0], 1)
-  return data.slice(1).map((values, index) => {
-    if (values.length !== keys.length) fail(index + 2, `Expected ${keys.length} CSV fields.`)
-    return normalize(keys, values, index + 2)
+  // Drop unused columns as each row arrives instead of retaining another
+  // in-memory table with all the source fields during normalization.
+  const rows = []
+  let keys
+  Papa.parse(text, {
+    delimiter: ',', skipEmptyLines: true,
+    step({ data, errors }) {
+      const row = keys ? rows.length + 2 : 1
+      if (errors.length) fail(row, 'Check CSV quoting.')
+      if (!keys) {
+        keys = keysFor(data, 1)
+        return
+      }
+      if (data.length !== keys.length) fail(row, `Expected ${keys.length} CSV fields.`)
+      rows.push(normalize(keys, data, row))
+    },
   })
+  return rows
 }
 
 function parseJson(text) {
@@ -113,10 +131,10 @@ function parseJson(text) {
     data = JSON.parse(text)
   } catch (error) {
     const line = error.message.match(/\(line (\d+) column (\d+)\)$/)
-    throw new Error(line ? `Invalid JSON at line ${line[1]}, column ${line[2]}.` : 'Invalid JSON syntax.')
+    throw new ImportError(line ? `Invalid JSON at line ${line[1]}, column ${line[2]}.` : 'Invalid JSON syntax.')
   }
   const rows = Array.isArray(data) ? data : data?.records
-  if (!Array.isArray(rows)) throw new Error('Use a JSON array or an object with a records array.')
+  if (!Array.isArray(rows)) throw new ImportError('Use a JSON array or an object with a records array.')
   return rows.map((item, index) => {
     if (!item || typeof item !== 'object' || Array.isArray(item)) fail(index + 1, 'Expected a JSON object.')
     return normalize(keysFor(Object.keys(item), index + 1), Object.values(item), index + 1)
@@ -124,18 +142,18 @@ function parseJson(text) {
 }
 
 export function parseImport(text, filename) {
-  if (typeof text !== 'string' || !text.trim()) throw new Error('The file is empty.')
+  if (typeof text !== 'string' || !text.trim()) throw new ImportError('The file is empty.')
   text = text.replace(/^\uFEFF/, '')
   let rows
   if (/\.csv$/i.test(filename)) rows = parseCsv(text)
   else if (/\.json$/i.test(filename)) rows = parseJson(text)
-  else throw new Error('Choose a CSV or JSON file.')
-  if (!rows.length) throw new Error('Add at least one usage record.')
+  else throw new ImportError('Choose a CSV or JSON file.')
+  if (!rows.length) throw new ImportError('Add at least one usage record.')
   const records = rows.filter(Boolean)
   let total = 0
   for (const record of records) {
     total += record.input + record.output
-    if (!Number.isSafeInteger(total)) throw new Error('The token total is too large.')
+    if (!Number.isSafeInteger(total)) throw new ImportError('The token total is too large.')
   }
   return { records, skipped: rows.length - records.length }
 }

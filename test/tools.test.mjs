@@ -163,21 +163,21 @@ test('Gemini caches JSON and JSONL independently, preserving warnings until a pa
   const revision = JSON.stringify({ ...original, timestamp: later, tokens: { input: 18 } })
   await put(folder + 'a.json', { messages: [original] })
   await put(folder + 'b.jsonl', [revision.slice(0, -2)])
-  const json = spyReads(t, 'readFile')
-  const jsonl = spyReads(t, 'open')
+  const reads = spyReads(t, 'open')
+  const callsFor = suffix => reads.calls.filter(call => call.arguments[0].endsWith(suffix)).length
   const first = await readGemini(home)
   assert.equal(first.records[0].input, 9)
   assert.equal(first.warnings.length, 1)
   assert.deepEqual(await readGemini(home), first)
-  assert.equal(json.callCount(), 1)
-  assert.equal(jsonl.callCount(), 1)
+  assert.equal(callsFor('.json'), 1)
+  assert.equal(callsFor('.jsonl'), 1)
 
   await appendFile(join(home, folder, 'b.jsonl'), revision.slice(-2))
   const next = await readGemini(home)
   assert.deepEqual(next.records.map(row => row.input), [18])
   assert.deepEqual(next.warnings, [])
-  assert.equal(json.callCount(), 1)
-  assert.equal(jsonl.callCount(), 2)
+  assert.equal(callsFor('.json'), 1)
+  assert.equal(callsFor('.jsonl'), 2)
 })
 
 test('a failed read retries even with unchanged metadata and different homes stay separate', async t => {
@@ -186,7 +186,7 @@ test('a failed read retries even with unchanged metadata and different homes sta
   for (const [fixture, input] of [[a, 1], [b, 2]]) {
     await fixture.put(file, { messages: [{ type: 'gemini', timestamp, id: 'same', tokens: { input } }] })
   }
-  const reads = spyReads(t, 'readFile')
+  const reads = spyReads(t, 'open')
   reads.mockImplementationOnce(async () => { throw Error('Transient failure') })
   const failed = await readGemini(a.home)
   assert.deepEqual(failed.records, [])

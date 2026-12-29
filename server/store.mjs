@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
-import { mkdir, readFile, readdir, rename, unlink, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { mkdir, readdir, unlink } from 'node:fs/promises'
+import { join, win32 } from 'node:path'
 import { readCodex } from './codex.mjs'
+import { checkLocalPath, readLimited, writeLocal } from './files.mjs'
 import { readClaude, readGemini } from './tools.mjs'
 import { parseImport } from './imports.mjs'
 import { isNativeModel } from './models.mjs'
@@ -9,6 +10,14 @@ import { isNativeModel } from './models.mjs'
 const readers = [
   ['Codex', readCodex], ['Claude Code', readClaude], ['Gemini CLI', readGemini],
 ]
+
+// CSV rows can grow when normalized to named JSON fields.
+const storedLimit = 256 * 1024 ** 2
+function displayName(value) {
+  const name = win32.basename(value)
+  if (!name || name.length > 255 || /[:\p{Cc}\p{Cf}]/u.test(name)) return 'Usage import'
+  return name
+}
 
 // Local readers return the same immutable row objects for unchanged logs.
 // Always send current metadata, but only serialize the history when needed.
@@ -77,14 +86,15 @@ export class UsageStore {
     const warnings = []
     const files = []
     try {
+      await checkLocalPath(this.directory, { allowMissing: true })
       await mkdir(this.directory, { recursive: true })
       for (const name of await readdir(this.directory)) {
-        if (!/^[a-f0-9-]{36}\.json$/i.test(name)) continue
+        if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\.json$/i.test(name)) continue
         try {
-          const text = await readFile(join(this.directory, name), 'utf8')
+          const text = (await readLimited(join(this.directory, name), storedLimit)).toString('utf8')
           const { added, filename } = JSON.parse(text)
-          if (typeof filename !== 'string' || !Number.isFinite(added)) throw Error()
-          files.push({ id: name.slice(0, -5), filename, added, ...parseImport(text, name) })
+          if (typeof filename !== 'string' || !Number.isSafeInteger(added) || !Number.isFinite(+new Date(added))) throw Error()
+          files.push({ id: name.slice(0, -5), filename: displayName(filename), added, ...parseImport(text, name) })
         } catch {
           warnings.push('An imported file could not be read. Its usage is excluded.')
         }
@@ -109,6 +119,7 @@ export class UsageStore {
   preview(text, filename) {
     this.pending = null
     const { records, skipped } = parseImport(text, filename)
+    filename = displayName(filename)
     if (!this.index.size && this.records?.length) addUnique(this.index, this.records)
     const fresh = addUnique(new Map(this.index), records)
     const existing = new Set(this.records?.map(row => row.tool))
@@ -125,14 +136,16 @@ export class UsageStore {
     if (!this.pending || this.pending.id !== id) throw Error('Select the file again.')
     const { filename, records } = this.pending
     this.pending = null
-    await mkdir(this.directory, { recursive: true })
     const file = join(this.directory, id + '.json')
-    await writeFile(file + '.tmp', JSON.stringify({ filename, added: Date.now(), records }), { flag: 'wx' })
-    await rename(file + '.tmp', file)
+    const data = JSON.stringify({ filename, added: Date.now(), records })
+    if (Buffer.byteLength(data) > storedLimit) throw Error('Import too large.')
+    await writeLocal(file, data)
   }
 
   async remove(id) {
     if (!this.imports.some(item => item.id === id)) throw Error('Import not found.')
-    await unlink(join(this.directory, id + '.json'))
+    const file = join(this.directory, id + '.json')
+    await checkLocalPath(file)
+    await unlink(file)
   }
 }

@@ -13,13 +13,21 @@
     "build": "tsc --noEmit && vite build && node build/notices.mjs",
     "start": "npm run build && electron .",
     "test": "node --test test/*.test.mjs",
-    "dist": "npm run build && electron-builder --win portable --x64 --publish never && npm run shortcut",
+    "test:desktop": "npm run build && node test/desktop-smoke.cjs",
+    "dist": "npm run build && electron-builder --win portable --x64 --publish never && node build/verify-package.mjs && npm run shortcut",
     "shortcut": "electron build/desktop-shortcut.cjs"
   },
   "dependencies": {
     "papaparse": "^5.5.3"
   },
+  "overrides": {
+    "minimatch@>=7 <11.0.8": "11.0.30",
+    "semver@>=7 <7.8.6": "7.8.6",
+    "tar@<8.0.2": "8.2.3"
+  },
   "devDependencies": {
+    "@electron/asar": "3.4.1",
+    "@electron/fuses": "1.8.0",
     "@fontsource-variable/inter": "^6.0.1",
     "@fontsource-variable/manrope": "^6.0.0",
     "@lobehub/icons-static-svg": "^1.107.0",
@@ -47,11 +55,22 @@
       }
     ],
     "files": [
-      "dist/**",
-      "desktop/**",
-      "server/**",
-      "package.json"
+      "dist/{index.html,mark.svg,icon.png,ThirdPartyNotices.txt}",
+      "dist/assets/*.{js,css,woff2}",
+      "desktop/{main.mjs,preload.cjs,security.mjs}",
+      "server/{codex,tools,logs,files,store,imports,models,codex-cache}.mjs",
+      "package.json",
+      "!node_modules/papaparse/{player,tests}/**",
+      "!node_modules/papaparse/{*.md,ISSUES_OPEN.json,bower.json,Gruntfile.js,.eslintrc.js,papaparse.min.js}"
     ],
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "enableEmbeddedAsarIntegrityValidation": true,
+      "onlyLoadAppFromAsar": true,
+      "grantFileProtocolExtraPrivileges": false
+    },
     "win": {
       "icon": "build/icon.ico",
       "target": "portable"

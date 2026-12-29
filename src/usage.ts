@@ -259,11 +259,15 @@ export function series(rows: Event[], range: Range, now: number, overrides: Over
 }
 
 export const template = 'timestamp,tool,model,input,output,cached,reasoning,session,cacheWrite,cacheWrite1h'
+// Spreadsheet readers may ignore leading formatting characters or normalize
+// full-width punctuation. Quoting alone doesn't make a formula plain text.
+const formulaPrefix = /^[\s\p{Cc}\p{Cf}]*[=+\-@\t\r\n＝＋－＠]/u
+
 export function csv(rows: (string | number)[][]) {
   return rows.map(row => row.map(value => {
     const text = String(value)
-    const safe = /^[\s]*[=+\-@\t\r]/.test(text) ? "'" + text : text
-    return /[",\r\n]/.test(safe) ? '"' + safe.replaceAll('"','""') + '"' : safe
+    const safe = formulaPrefix.test(text) ? "'" + text : text
+    return /[",;\t\r\n]/.test(safe) ? '"' + safe.replaceAll('"','""') + '"' : safe
   }).join(',')).join('\r\n')
 }
 export function exportActivity(rows: Event[]) {

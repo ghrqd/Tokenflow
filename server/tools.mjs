@@ -1,8 +1,11 @@
 import { hash } from 'node:crypto'
-import { glob, open, readFile, stat } from 'node:fs/promises'
+import { lstat, open } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import { fingerprint } from './codex-cache.mjs'
+import { readLimited } from './files.mjs'
+import { logFiles, logLines } from './logs.mjs'
+import { logModel } from './models.mjs'
 
 const count = (n = 0) => Number.isSafeInteger(n) && n >= 0 ? n : NaN
 const cache = new Map()
@@ -11,12 +14,14 @@ const readError = 'Could not read one or more session logs.'
 // Only the old Gemini format requires loading a whole conversation at once.
 async function* rows(file, warnings) {
   if (file.endsWith('.json')) {
-    yield JSON.parse(await readFile(file, 'utf8'))
+    yield JSON.parse((await readLimited(file, 128 * 1024 * 1024)).toString('utf8'))
     return
   }
   const handle = await open(file, 'r')
   try {
-    for await (const line of handle.readLines()) {
+    const stream = handle.createReadStream({ autoClose: false })
+    for await (const bytes of logLines(stream, () => warnings.add('Skipped oversized session log entries.'))) {
+      const line = bytes.toString('utf8')
       if (!line.trim()) continue
       try {
         yield JSON.parse(line)
@@ -55,7 +60,7 @@ async function parseLog(tool, file, processLog) {
     }
     records.set(key, {
       timestamp: iso, tool,
-      model: typeof model === 'string' && model.trim() ? model.trim().slice(0, 160) : 'Unknown',
+      model: logModel(model),
       input, output, cached, reasoning,
       ...(cacheWrite && { cacheWrite }),
       ...(cacheWrite1h && { cacheWrite1h }),
@@ -79,30 +84,27 @@ async function scan(tool, cwd, pattern, processLog) {
   const records = new Map()
   const previous = cache.get(cwd)
   const current = new Map()
-  try {
-    for await (const item of glob(pattern, { cwd, withFileTypes: true })) {
-      if (!item.isFile()) continue
-      const file = resolve(item.parentPath, item.name)
-      files++
-      let key
-      try {
-        key = fingerprint(file, await stat(file))
-      } catch {
-        warnings.add(readError)
-        continue
-      }
-      const log = previous?.get(key) ?? await parseLog(tool, file, processLog)
-      if (log.complete) current.set(key, log)
-      for (const warning of log.warnings) warnings.add(warning)
-      // Redo cross-file deduplication so removing a newer revision restores
-      // the older one. Equal timestamps still favor the last file visited.
-      for (const [id, row] of log.records) {
-        const prior = records.get(id)
-        if (!prior || prior.timestamp <= row.timestamp) records.set(id, row)
-      }
+  const onError = () => warnings.add('Could not open the session folder.')
+  for await (const file of logFiles(cwd, pattern, onError, { chatsOnly: tool === 'Gemini CLI' })) {
+    let key
+    try {
+      const info = await lstat(file)
+      if (!info.isFile()) throw Error()
+      key = fingerprint(file, info)
+    } catch {
+      warnings.add(readError)
+      continue
     }
-  } catch (error) {
-    if (error.code !== 'ENOENT') warnings.add('Could not open the session folder.')
+    files++
+    const log = previous?.get(key) ?? await parseLog(tool, file, processLog)
+    if (log.complete) current.set(key, log)
+    for (const warning of log.warnings) warnings.add(warning)
+    // Redo cross-file deduplication so removing a newer revision restores
+    // the older one. Equal timestamps still favor the last file visited.
+    for (const [id, row] of log.records) {
+      const prior = records.get(id)
+      if (!prior || prior.timestamp <= row.timestamp) records.set(id, row)
+    }
   }
   // Only the latest set of normalized logs for this CLI root stays in memory.
   if (current.size) cache.set(cwd, current)
@@ -111,7 +113,7 @@ async function scan(tool, cwd, pattern, processLog) {
 }
 
 export async function readClaude(home = homedir()) {
-  return scan('Claude Code', join(home, '.claude', 'projects'), '**/*.jsonl', async (file, events, add) => {
+  return scan('Claude Code', join(home, '.claude', 'projects'), /\.jsonl$/, async (file, events, add) => {
     for await (const event of events) {
       const message = event?.message
       const usage = message?.usage
@@ -135,7 +137,7 @@ export async function readClaude(home = homedir()) {
 
 export async function readGemini(home = homedir()) {
   const cwd = join(home, '.gemini', 'tmp')
-  return scan('Gemini CLI', cwd, '*/chats/**/*.json{,l}', async (file, events, add) => {
+  return scan('Gemini CLI', cwd, /\.jsonl?$/, async (file, events, add) => {
     let session = file
     for await (const event of events) {
       const row = event?.$set ?? event

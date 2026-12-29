@@ -10,3 +10,12 @@ artifacts/
 *.csv
 *.jsonl
 *.jsonl.zst
+imports/
+usage-cache/
+rates.json
+tokenflow-*.json
+.npmrc
+*.pem
+*.key
+*.pfx
+*.p12

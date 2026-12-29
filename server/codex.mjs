@@ -1,11 +1,13 @@
 import { hash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
-import { readdir, stat } from 'node:fs/promises'
+import { lstat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { createZstdDecompress } from 'node:zlib'
 import { fingerprint, loadIndex, saveIndex } from './codex-cache.mjs'
+import { logFiles, logLines } from './logs.mjs'
+import { logModel } from './models.mjs'
 
 // Keep only the extracted usage, never conversation text or raw JSONL lines.
 const cache = new Map()
@@ -54,7 +56,6 @@ async function parseRollout(path) {
   let malformed = 0
 
   function consume(line) {
-    if (!relevant(line)) return
     let event
     try {
       event = JSON.parse(line.toString('utf8'))
@@ -75,7 +76,7 @@ async function parseRollout(path) {
       historyStart = payload.subagent_history_start_ordinal ?? 0
     }
     if (event.type === 'turn_context' || firstMeta) {
-      if (typeof payload.model === 'string' && payload.model.trim()) model = payload.model.trim().slice(0, 160)
+      if (typeof payload.model === 'string' && payload.model.trim()) model = logModel(payload.model)
       return
     }
     if (event.type !== 'event_msg' || payload.type !== 'token_count' || !payload.info) return
@@ -116,39 +117,15 @@ async function parseRollout(path) {
 
   // Codex compresses older JSONL rollouts with Zstandard.
   const stream = createReadStream(path, { highWaterMark: 1024 * 1024 })
-  const chunks = source => readLines(source, consume)
+  async function chunks(source) {
+    for await (const line of logLines(source, () => { malformed++ }, relevant)) consume(line)
+  }
   if (path.endsWith('.zst')) {
     await pipeline(stream, createZstdDecompress({ chunkSize: 512 * 1024 }), chunks)
   } else {
     await chunks(stream)
   }
   return { session, records, malformed }
-}
-
-async function readLines(source, consume) {
-  // Read bounded chunks instead of loading whole multimillion-token files.
-  // A single image or tool result can span many chunks. Discard it as soon
-  // as the header confirms it contains no usage metadata.
-  const pieces = []
-  let skip = false
-  for await (const chunk of source) {
-    let start = 0
-    while (start < chunk.length) {
-      const end = chunk.indexOf(10, start)
-      if (end === -1) {
-        const part = chunk.subarray(start)
-        if (!pieces.length && part.length >= 256 && !relevant(part)) skip = true
-        if (!skip) pieces.push(part)
-        break
-      }
-      const part = chunk.subarray(start, end)
-      if (!skip) consume(pieces.length ? Buffer.concat([...pieces, part]) : part)
-      skip = false
-      pieces.length = 0
-      start = end + 1
-    }
-  }
-  if (pieces.length) consume(Buffer.concat(pieces))
 }
 
 export async function readCodex(home = homedir(), cacheDir) {
@@ -160,21 +137,8 @@ export async function readCodex(home = homedir(), cacheDir) {
   let files = 0
 
   async function scan(dir) {
-    let entries
-    try {
-      entries = await readdir(dir, { withFileTypes: true })
-    } catch (error) {
-      if (error.code !== 'ENOENT') unreadable++
-      return
-    }
-    for (const entry of entries) {
-      const path = join(dir, entry.name)
-      if (entry.isDirectory()) {
-        await scan(path)
-      } else if (entry.isFile() && /\.jsonl(?:\.zst)?$/.test(entry.name)) {
-        seen.add(path)
-      }
-    }
+    const paths = logFiles(dir, /\.jsonl(?:\.zst)?$/, () => { unreadable++ }, { includeHidden: true })
+    for await (const path of paths) seen.add(path)
   }
 
   // Read the compact disk index only on process startup. Always enumerate
@@ -190,7 +154,9 @@ export async function readCodex(home = homedir(), cacheDir) {
     for (const path of paths) {
       let file = cache.get(path)
       try {
-        const key = fingerprint(path, await stat(path))
+        const info = await lstat(path)
+        if (!info.isFile()) throw Error()
+        const key = fingerprint(path, info)
         if (file?.key !== key) {
           const data = disk?.get(key) ?? await parseRollout(path)
           file = { root, key, ...data }
@@ -222,7 +188,7 @@ export async function readCodex(home = homedir(), cacheDir) {
   }
   if (cacheDir) {
     const previous = disk ?? savedKeys.get(cacheDir)
-    if ((previous.size === current.size && [...current.keys()].every(key => previous.has(key))) ||
+    if ((previous?.size === current.size && [...current.keys()].every(key => previous.has(key))) ||
         await saveIndex(cacheDir, current)) savedKeys.set(cacheDir, new Set(current.keys()))
   }
   const warnings = []

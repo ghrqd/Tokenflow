@@ -1,6 +1,6 @@
 # Tokenflow
 
-Tokenflow is a Windows dashboard for tracking token usage and estimating API costs for **Codex**, **Claude Code** and **Gemini CLI**. Your usage data stays on your computer.
+Tokenflow is a Windows dashboard for tracking token usage and estimating API costs for **Codex**, **Claude Code** and **Gemini CLI**. Tokenflow processes usage locally and has no upload or analytics service.
 
 **[Download Tokenflow.exe for Windows x64](https://github.com/ghrqd/Tokenflow/releases/latest/download/Tokenflow.exe)** · [Release notes and checksum](https://github.com/ghrqd/Tokenflow/releases/latest)
 
@@ -41,7 +41,9 @@ The built-in offline rate snapshot was checked on December 27, 2026.
 - [Anthropic API pricing](https://platform.claude.com/docs/en/about-claude/pricing) covers separate five-minute and one-hour cache writes.
 - [Gemini API pricing](https://ai.google.dev/gemini-api/docs/pricing) and [Google Cloud pricing](https://cloud.google.com/model-garden/pricing?hl=en_GB) supply supported Google model rates.
 
-## Local data
+## Privacy and local data
+
+The dashboard loads bundled files through a private application protocol. Its sandboxed window blocks network requests, other pages, downloads, and browser permission requests. Only the main dashboard frame can use the limited desktop API. Imports and exports go through Windows file dialogs.
 
 Tokenflow reads the following directories under your Windows user profile.
 
@@ -51,11 +53,15 @@ Tokenflow reads the following directories under your Windows user profile.
 | Claude Code | `.claude/projects` JSONL |
 | Gemini CLI | `.gemini/tmp/*/chats` JSON and JSONL |
 
-The app does not modify source logs. It caches Codex token counts, models, timestamps and hashed identifiers under `%APPDATA%\Tokenflow\usage-cache`. Each launch checks which logs have changed, skips rereading unchanged logs and drops removed logs from the totals. A missing or unreadable cache is rebuilt automatically. The cache contains no prompts or responses.
+The app does not modify source logs. It caches Codex token counts, supported models, timestamps and hashed identifiers under `%APPDATA%\Tokenflow\usage-cache`. Each launch checks which logs have changed, skips rereading unchanged logs and drops removed logs from the totals. A missing or unreadable cache is rebuilt automatically. The cache contains no prompts or responses.
+
+Tokenflow skips symbolic links and junctions during log discovery and rejects UNC paths for its file operations. It skips JSONL entries larger than 16 MiB and legacy Gemini JSON files larger than 128 MiB. Usage from skipped logs may be missing.
 
 While Tokenflow is open, it keeps parsed Claude Code and Gemini CLI usage in memory. Refreshes check file metadata, reread changed files and retry failed reads. Closing the app clears this cache. When the same usage records are already in the window, a refresh sends only the updated scan time and source information.
 
-Imported usage and its filename persist under `%APPDATA%\Tokenflow\imports` as JSON. Removing an import leaves its original file intact. Exported activity includes session identifiers. Use an opaque label for imported session IDs.
+Imported usage and the base filename persist under `%APPDATA%\Tokenflow\imports` as JSON. The dashboard hashes free-form session labels, including when reading old imports. It preserves empty labels and existing 20-character lowercase hexadecimal IDs so exported activity can be reimported. Older saved imports can still contain original labels on disk. Removing an import leaves its source file intact.
+
+**Treat usage files as private.** The app does not encrypt these files. Other programs with access to your Windows profile can read them. Activity CSVs reveal timestamps, tools, models, counts and stable session identifiers. Use the overview export for totals without session IDs. Cloud sync, mapped drives and backups can copy files independently of Tokenflow. Choose a local, unsynced folder for private exports.
 
 ## Importing usage
 
@@ -79,6 +85,7 @@ Use Node.js 24.12+ and npm on Windows x64.
 ```powershell
 npm ci
 npm test
+npm run test:desktop
 npm start
 npm run dist
 ```
@@ -86,6 +93,8 @@ npm run dist
 The portable executable is generated at `release/Tokenflow.exe`. After successful packaging, `npm run dist` creates or updates the current user's **Tokenflow** desktop shortcut and verifies its target. The shortcut opens `release/win-unpacked/Tokenflow.exe` for faster startup. Keep that folder together. Run `npm run shortcut` to restore the shortcut without rebuilding.
 
 Run `node build/make-icon.mjs` after editing the SVG mark. The build includes third-party notices for the fonts, icons and other bundled dependencies.
+
+The desktop check uses synthetic usage in a temporary profile. The Windows build verifies the packaged file list, contents and Electron security settings before updating the shortcut. Share the portable EXE with its corresponding source. Keep development folders, diagnostic logs and shortcuts private because they can contain local paths.
 
 ## License
 
