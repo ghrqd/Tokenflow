@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import fs, { appendFile, mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises'
+import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import test from 'node:test'
@@ -21,6 +22,13 @@ async function fixture(t) {
     await writeFile(path, text)
   }
   return { home, put }
+}
+
+function spyReads(t, method) {
+  const spy = t.mock.method(fs, method)
+  syncBuiltinESMExports()
+  t.after(() => { spy.mock.restore(); syncBuiltinESMExports() })
+  return spy.mock
 }
 
 test('missing CLI folders do not affect the other sources', async t => {
@@ -118,4 +126,75 @@ test('Gemini handles migrated JSON, JSONL revisions, checkpoints and nested suba
       input: 78, output: 12, cached: 10, reasoning: 7,
     })
   }
+})
+
+test('Claude reuses unchanged files, detects same-size edits and restores covered revisions after removal', async t => {
+  const { home, put } = await fixture(t)
+  const original = '.claude/projects/test/log.jsonl'
+  const revision = '.claude/projects/test/fork/log.jsonl'
+  const entry = (id, timestamp, input) => ({
+    type: 'assistant', timestamp, message: { id, model: claudeModel, usage: { input_tokens: input } },
+  })
+  const anonymous = entry(undefined, timestamp, 7)
+  await put(original, [entry('shared', timestamp, 10), anonymous, anonymous])
+  await put(revision, [entry('shared', later, 20)])
+  const reads = spyReads(t, 'open')
+  const inputs = result => result.records.map(r => r.input).sort((a,b) => a-b)
+  const first = await readClaude(home)
+  assert.deepEqual(inputs(first), [7, 7, 20])
+  assert.deepEqual(await readClaude(home), first)
+  assert.equal(reads.callCount(), 2)
+
+  await put(revision, [entry('shared', later, 30)])
+  await utimes(join(home, revision), 100, 100)
+  assert.deepEqual(inputs(await readClaude(home)), [7, 7, 30])
+  assert.equal(reads.callCount(), 3)
+  await rm(join(home, revision))
+  assert.deepEqual(inputs(await readClaude(home)), [7, 7, 10])
+  assert.equal(reads.callCount(), 3)
+  await rm(join(home, original))
+  assert.deepEqual(await readClaude(home), { records: [], warnings: [], files: 0 })
+})
+
+test('Gemini caches JSON and JSONL independently, preserving warnings until a partial write finishes', async t => {
+  const { home, put } = await fixture(t)
+  const folder = '.gemini/tmp/test/chats/'
+  const original = { type: 'gemini', timestamp, id: 'm1', model: 'gemini-2.5-flash', tokens: { input: 9 } }
+  const revision = JSON.stringify({ ...original, timestamp: later, tokens: { input: 18 } })
+  await put(folder + 'a.json', { messages: [original] })
+  await put(folder + 'b.jsonl', [revision.slice(0, -2)])
+  const json = spyReads(t, 'readFile')
+  const jsonl = spyReads(t, 'open')
+  const first = await readGemini(home)
+  assert.equal(first.records[0].input, 9)
+  assert.equal(first.warnings.length, 1)
+  assert.deepEqual(await readGemini(home), first)
+  assert.equal(json.callCount(), 1)
+  assert.equal(jsonl.callCount(), 1)
+
+  await appendFile(join(home, folder, 'b.jsonl'), revision.slice(-2))
+  const next = await readGemini(home)
+  assert.deepEqual(next.records.map(row => row.input), [18])
+  assert.deepEqual(next.warnings, [])
+  assert.equal(json.callCount(), 1)
+  assert.equal(jsonl.callCount(), 2)
+})
+
+test('a failed read retries even with unchanged metadata and different homes stay separate', async t => {
+  const a = await fixture(t), b = await fixture(t)
+  const file = '.gemini/tmp/test/chats/log.json'
+  for (const [fixture, input] of [[a, 1], [b, 2]]) {
+    await fixture.put(file, { messages: [{ type: 'gemini', timestamp, id: 'same', tokens: { input } }] })
+  }
+  const reads = spyReads(t, 'readFile')
+  reads.mockImplementationOnce(async () => { throw Error('Transient failure') })
+  const failed = await readGemini(a.home)
+  assert.deepEqual(failed.records, [])
+  assert.equal(failed.warnings.length, 1)
+  const recovered = await readGemini(a.home)
+  assert.deepEqual(recovered.warnings, [])
+  assert.equal(recovered.records[0].input, 1)
+  assert.equal((await readGemini(b.home)).records[0].input, 2)
+  assert.deepEqual(await readGemini(a.home), recovered)
+  assert.equal(reads.callCount(), 3)
 })

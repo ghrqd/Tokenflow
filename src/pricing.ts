@@ -108,20 +108,27 @@ function add(target: Estimate, value: Estimate) {
 // A missing rate is distinct from a custom rate of zero.
 export function prices<T extends Row>(rows: T[], overrides: Override[] = [], onPrice?: (row: T, usd: number | null) => void) {
   const custom = new Map(overrides.map(o => [keyFor(o.tool, o.model), o.rate]))
-  const byTier = new Map<string,Line>()
-  const rates = new Map<string, Price[] | undefined>()
+  const lines: Line[] = []
+  // Cache the rate lookup and subtotal together for each tier. Select the tier
+  // per request, without allocating string keys for each record.
+  type Tiers = { price?: Price, line?: Line }[]
+  const rates = new Map<string, Map<string, Tiers>>()
   for (const row of rows) {
-    const id = keyFor(row.tool, row.model)
-    if (!rates.has(id)) {
-      rates.set(id, tiersFor(row.model, custom.get(id)))
+    let models = rates.get(row.tool)
+    if (!models) rates.set(row.tool, models = new Map())
+    let tiers = models.get(row.model)
+    if (!tiers) {
+      const prices = tiersFor(row.model, custom.get(keyFor(row.tool, row.model)))
+      tiers = prices?.map(price => ({ price })) ?? [{}]
+      models.set(row.model, tiers)
     }
-    const price = rates.get(id)?.findLast(tier => tier.above === 0 || row.input > tier.above)
-    const key = id + '\0' + (price?.above ?? 0)
-    let line = byTier.get(key)
-    if (!line) {
-      line = { tool: row.tool, model: row.model, price, estimate: empty(), writes: 0, hour: 0 }
-      byTier.set(key, line)
+    const tier = tiers.findLast(t => !t.price?.above || row.input > t.price.above)!
+    const { price } = tier
+    if (!tier.line) {
+      tier.line = { tool: row.tool, model: row.model, price, estimate: empty(), writes: 0, hour: 0 }
+      lines.push(tier.line)
     }
+    const line = tier.line
     const subtotal = line.estimate
     const tokens = row.input + row.output
     line.writes += row.cacheWrite ?? 0
@@ -143,7 +150,7 @@ export function prices<T extends Row>(rows: T[], overrides: Override[] = [], onP
   }
   const tool = new Map<string, Estimate>(), model = new Map<string, Estimate>()
   const total = empty()
-  const lines = [...byTier.values()].sort((a,b) => b.estimate.total - a.estimate.total)
+  lines.sort((a,b) => b.estimate.total - a.estimate.total)
   for (const line of lines) {
     if (!tool.has(line.tool)) tool.set(line.tool,empty())
     if (!model.has(line.model)) model.set(line.model,empty())

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { aggregate, bounds, csv, dateSpan, events, exportActivity, filterRows, groups, localDate, pct, series, timeframes } from '../src/usage.ts'
+import { aggregate, bounds, chartTime, csv, dateSpan, events, exportActivity, filterRows, groups, localDate, pct, selectUsage, series, summarizeUsage, timeframes } from '../src/usage.ts'
 import { parseImport } from '../server/imports.mjs'
 
 const now = +new Date('2026-12-27T14:10:00')
@@ -26,6 +26,57 @@ test('all-time totals include cache and reasoning once and namespace session IDs
 test('inclusive local date filters combine with tool filters', () => {
   assert.equal(aggregate(filterRows(data,{ label:'Today' },'Codex',now)).total,100)
   assert.equal(aggregate(filterRows(data,{ label:'Custom',from:'2026-10-22',to:'2026-10-22' },'',now)).total,15)
+})
+test('shared summary keeps per-tool session IDs, missing IDs, and cross-model sessions distinct', () => {
+  const rows = [...data, { ...data[0], session:'' }, { ...data[1], model:data[0].model }]
+  const { all, tool, model } = summarizeUsage(rows)
+  assert.deepEqual(all, { input: 338, output: 37, cached: 265, reasoning: 5, total: 375, count: 6, sessions: 3 })
+  assert.deepEqual(tool.map(t => [t.name, t.total, t.sessions]), [['Codex',215,2], ['Claude Code',160,1]])
+  assert.deepEqual(model.map(m => [m.name, m.total, m.sessions, m.tools]), [
+    ['gpt-5.4',275,3,['Codex','Claude Code']],
+    ['claude-opus-4-5',60,1,['Claude Code']],
+    ['claude-sonnet-4-5',40,1,['Claude Code']],
+  ])
+  const empty = summarizeUsage([])
+  assert.equal(empty.all.count, 0)
+  assert.deepEqual([empty.model, empty.tool], [[], []])
+})
+test('reading filtered rows defers aggregation and pricing, and repeat visits reuse the same results', () => {
+  let inputs = 0, writes = 0
+  const row = { ...data[0],
+    get input() { inputs++; return data[0].input },
+    get cacheWrite() { writes++; return 0 },
+  }
+  const selected = selectUsage([row], { label:'Today' }, 'Codex', now)
+  assert.equal(selected.rows[0], row)
+  assert.equal(inputs, 0)
+  const summary = selected.summary
+  assert.equal(summary.all.total, 100)
+  assert.equal(writes, 0)
+  const trend = selected.trend
+  assert.ok(writes > 0)
+  const reads = [inputs, writes]
+  assert.equal(selected.summary, summary)
+  assert.equal(selected.trend, trend)
+  assert.deepEqual([inputs, writes], reads)
+  const free = { tool:row.tool, model:row.model, rate:{ input:0, cached:0, output:0, write:0, write1h:0 } }
+  assert.equal(selectUsage([row], all, '', now, [free]).trend.costs.total.total, 0)
+  assert.ok(trend.costs.total.total > 0)
+})
+test('refreshes reuse the current interval until a chart tick or day boundary', () => {
+  const tick = Date.parse('2026-12-27T14:10:00')
+  assert.equal(chartTime(tick+599999), tick)
+  assert.equal(chartTime(tick+600000), tick+600000)
+  const tomorrow = Date.parse('2026-12-28T00:00:00')
+  assert.equal(chartTime(tomorrow), tomorrow)
+  for (const time of [tick-1,tick+12345,tomorrow-1,tomorrow]) {
+    for (const range of [...timeframes.map(label => ({ label })), all, { label:'Custom', from:'2026-12-27', to:'2026-12-27' }]) {
+      const current = selectUsage(data, range, '', chartTime(time))
+      const rows = filterRows(data, range, '', time)
+      assert.deepEqual(current.rows, rows)
+      assert.deepEqual(current.trend, series(rows, range, time))
+    }
+  }
 })
 test('date labels distinguish the requested span from observed activity without repeating a single day', () => {
   assert.equal(dateSpan(data[2].time, now), 'Dec 27, 2026')

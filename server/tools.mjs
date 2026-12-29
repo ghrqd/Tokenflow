@@ -1,9 +1,12 @@
 import { hash } from 'node:crypto'
-import { glob, open, readFile } from 'node:fs/promises'
+import { glob, open, readFile, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
+import { fingerprint } from './codex-cache.mjs'
 
 const count = (n = 0) => Number.isSafeInteger(n) && n >= 0 ? n : NaN
+const cache = new Map()
+const readError = 'Could not read one or more session logs.'
 
 // Only the old Gemini format requires loading a whole conversation at once.
 async function* rows(file, warnings) {
@@ -26,10 +29,10 @@ async function* rows(file, warnings) {
   }
 }
 
-async function scan(tool, cwd, pattern, processLog) {
-  let files = 0
+async function parseLog(tool, file, processLog) {
   const warnings = new Set()
   const records = new Map()
+  let lastSession, sessionHash
 
   function add(id, timestamp, session, model, { input, output, cached, reasoning, cacheWrite = 0, cacheWrite1h = 0 }) {
     const date = typeof timestamp === 'string' ? Date.parse(timestamp) : NaN
@@ -42,34 +45,68 @@ async function scan(tool, cwd, pattern, processLog) {
     if (!input && !output) return
 
     // Never pass through arbitrary log properties, paths or chat contents.
-    const key = id || Symbol()
+    const key = id && typeof id !== 'object' ? id : Symbol()
     const iso = new Date(date).toISOString()
     const previous = records.get(key)
     if (previous && previous.timestamp > iso) return
+    if (session !== lastSession) {
+      lastSession = session
+      sessionHash = hash('sha256', tool + '/' + session, 'hex').slice(0, 20)
+    }
     records.set(key, {
       timestamp: iso, tool,
       model: typeof model === 'string' && model.trim() ? model.trim().slice(0, 160) : 'Unknown',
       input, output, cached, reasoning,
       ...(cacheWrite && { cacheWrite }),
       ...(cacheWrite1h && { cacheWrite1h }),
-      session: hash('sha256', tool + '/' + session, 'hex').slice(0, 20),
+      session: sessionHash,
     })
   }
 
   try {
+    await processLog(file, rows(file, warnings), add)
+    return { records, warnings, complete: true }
+  } catch {
+    // A read interrupted mid-file can still yield usable rows. Retry next scan.
+    warnings.add(readError)
+    return { records, warnings, complete: false }
+  }
+}
+
+async function scan(tool, cwd, pattern, processLog) {
+  let files = 0
+  const warnings = new Set()
+  const records = new Map()
+  const previous = cache.get(cwd)
+  const current = new Map()
+  try {
     for await (const item of glob(pattern, { cwd, withFileTypes: true })) {
       if (!item.isFile()) continue
-      const file = join(item.parentPath, item.name)
+      const file = resolve(item.parentPath, item.name)
       files++
+      let key
       try {
-        await processLog(file, rows(file, warnings), add)
+        key = fingerprint(file, await stat(file))
       } catch {
-        warnings.add('Could not read one or more session logs.')
+        warnings.add(readError)
+        continue
+      }
+      const log = previous?.get(key) ?? await parseLog(tool, file, processLog)
+      if (log.complete) current.set(key, log)
+      for (const warning of log.warnings) warnings.add(warning)
+      // Redo cross-file deduplication so removing a newer revision restores
+      // the older one. Equal timestamps still favor the last file visited.
+      for (const [id, row] of log.records) {
+        const prior = records.get(id)
+        if (!prior || prior.timestamp <= row.timestamp) records.set(id, row)
       }
     }
   } catch (error) {
     if (error.code !== 'ENOENT') warnings.add('Could not open the session folder.')
   }
+  // Only the latest set of normalized logs for this CLI root stays in memory.
+  if (current.size) cache.set(cwd, current)
+  else cache.delete(cwd)
   return { records: [...records.values()], files, warnings: [...warnings] }
 }
 

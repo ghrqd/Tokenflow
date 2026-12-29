@@ -3,7 +3,8 @@ import { mkdir, mkdtempDisposable, readFile, readdir, writeFile } from 'node:fs/
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { UsageStore } from '../server/store.mjs'
+import { createRendererScan, UsageStore } from '../server/store.mjs'
+import { readSnapshot } from '../src/usage.ts'
 
 const a = { timestamp: '2026-12-20T14:30:00Z', tool: 'Codex', model: 'gpt-5.4', input: 10, output: 5, cached: 3, reasoning: 2 }
 const b = { ...a, session: 'other-session' }
@@ -31,6 +32,36 @@ test('a fresh home has empty usage, available source summaries and no read error
     assert.equal(source.skipped, 0)
     assert.deepEqual(source.warnings, [])
   }
+})
+
+test('renderer reuses only its own unchanged records and always gets the latest metadata', async t => {
+  const { store, home } = await fixture(t)
+  const folder = join(home, '.claude', 'projects', 'one')
+  await mkdir(folder, { recursive: true })
+  const log = join(folder, 'session.jsonl')
+  const entry = input => JSON.stringify({ type:'assistant', timestamp: a.timestamp,
+    message: { id:'first', model:'claude-sonnet-4-5', usage: { input_tokens:input } } })
+  await writeFile(log, entry(12))
+  const scan = createRendererScan(store)
+  const first = readSnapshot(await scan())
+  assert.equal(first.records[0].input, 12)
+  await writeFile(join(folder, 'partial.jsonl'), '{')
+  const delta = await scan(first.revision)
+  assert.equal('records' in JSON.parse(delta), false)
+  const next = readSnapshot(delta, first)
+  assert.equal(next.records, first.records)
+  assert.equal(next.sources.find(s => s.tool === 'Claude Code').warnings.length, 1)
+  assert.throws(() => readSnapshot(delta))
+  assert.throws(() => readSnapshot(delta, { ...first, revision: -1 }))
+  assert.deepEqual(readSnapshot(await scan()).records, first.records)
+
+  await writeFile(log, entry(123))
+  const changed = readSnapshot(await scan(first.revision), first)
+  assert.notEqual(changed.revision, first.revision)
+  assert.equal(changed.records[0].input, 123)
+  assert.deepEqual(readSnapshot(await scan(first.revision)).records, changed.records)
+  await writeFile(log, '')
+  assert.deepEqual(readSnapshot(await scan(changed.revision), changed).records, [])
 })
 
 test('only the latest successful preview can commit once, and only normalized rows persist', async t => {

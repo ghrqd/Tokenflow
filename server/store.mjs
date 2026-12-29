@@ -10,6 +10,19 @@ const readers = [
   ['Codex', readCodex], ['Claude Code', readClaude], ['Gemini CLI', readGemini],
 ]
 
+// Local readers return the same immutable row objects for unchanged logs.
+// Always send current metadata, but only serialize the history when needed.
+export function createRendererScan(store) {
+  let previous, revision = 0
+  return async function scan(knownRevision) {
+    const { records, ...metadata } = await store.scan()
+    const unchanged = previous?.length === records.length && records.every((row, i) => row === previous[i])
+    if (!unchanged) revision++
+    previous = records
+    return JSON.stringify({ ...metadata, revision, records: unchanged && knownRevision === revision ? undefined : records })
+  }
+}
+
 function summarize(records) {
   return {
     count: records.length,

@@ -18,6 +18,7 @@ export type Source = Summary & { tool: string; files: number; warnings: string[]
 export type ImportInfo = Summary & { id: string; filename: string; duplicates: number }
 export type Preview = ImportInfo & { overlap: string[] }
 export type Snapshot = {
+  revision: number
   records: Row[]
   sources: Source[]
   imports: (ImportInfo & { added: number })[]
@@ -28,7 +29,7 @@ export type Snapshot = {
 declare global {
   interface Window {
     tokenflow: {
-      scan(): Promise<string>
+      scan(revision?: number): Promise<string>
       preview(): Promise<Preview | { error: string } | null>
       commit(id: string): Promise<void>
       remove(id: string): Promise<void>
@@ -38,6 +39,13 @@ declare global {
       saveRates(rates: unknown[]): Promise<void>
     }
   }
+}
+
+export function readSnapshot(text: string, previous?: Snapshot): Snapshot {
+  const data: Omit<Snapshot, 'records'> & { records?: Row[] } = JSON.parse(text)
+  const records = data.records ?? (previous && data.revision === previous.revision ? previous.records : undefined)
+  if (!records) throw new Error('Missing usage records for this revision.')
+  return { ...data, records }
 }
 
 export const number = (n: number) => n.toLocaleString('en-US')
@@ -56,8 +64,10 @@ export function compact(n: number) {
   }
   return number(n)
 }
-export const shortDate = (time: number) => new Date(time).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
-export const fullDate = (time: number) => new Date(time).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' })
+const short = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' })
+const full = new Intl.DateTimeFormat('en-US', { year: 'numeric', month: 'short', day: 'numeric' })
+export const shortDate = (time: number) => short.format(time)
+export const fullDate = (time: number) => full.format(time)
 export function dateSpan(first: number, last: number, compact = false) {
   if (midnight(first) === midnight(last)) return fullDate(first)
   const format = compact && new Date(first).getFullYear() === new Date(last).getFullYear() ? shortDate : fullDate
@@ -73,6 +83,12 @@ export function midnight(time: number, shift = 0) {
   d.setHours(0, 0, 0, 0)
   d.setDate(d.getDate() + shift)
   return d.getTime()
+}
+
+// Ten minutes is the smallest chart interval. Advance empty bins on schedule
+// without rebuilding the selection for every poll of unchanged files.
+export function chartTime(now: number) {
+  return now - (now - midnight(now)) % 600_000
 }
 
 export const timeframes = ['Today', 'This week', 'This month', '3 months', 'This year'] as const
@@ -101,31 +117,80 @@ export function events(rows: Row[]): Event[] {
   return rows.map(row => ({ ...row, time: Date.parse(row.timestamp) })).sort((a,b) => b.time - a.time)
 }
 export function filterRows(data: Event[], range: Range, tool: string, now: number) {
+  if (!tool && range.label === 'All time') return data
   const { start, end } = bounds(range, now)
   return data.filter(r => r.time >= start && r.time < end && (!tool || tool === r.tool))
 }
-export function aggregate(rows: Event[]) {
-  const sessions = new Set<string>()
-  let input = 0, output = 0, cached = 0, reasoning = 0
-  for (const r of rows) {
-    input += r.input
-    output += r.output
-    cached += r.cached
-    reasoning += r.reasoning
-    if (r.session) sessions.add(r.tool + '\0' + r.session)
+
+function totals() {
+  return { input: 0, output: 0, cached: 0, reasoning: 0, total: 0, sessions: 0, count: 0 }
+}
+type Bucket = { sum: ReturnType<typeof totals>, sessions: Map<string, Set<string>> }
+type Index = Map<string, Bucket>
+
+function addRow(index: Index, key: string, row: Event) {
+  let bucket = index.get(key)
+  if (!bucket) index.set(key, bucket = { sum: totals(), sessions: new Map() })
+  const { sum, sessions } = bucket
+  sum.input += row.input
+  sum.output += row.output
+  sum.cached += row.cached
+  sum.reasoning += row.reasoning
+  sum.total += row.input + row.output
+  sum.count++
+  // Keep IDs scoped to the tool without building a composite string for each record.
+  let ids = sessions.get(row.tool)
+  if (!ids) sessions.set(row.tool, ids = new Set())
+  if (row.session) ids.add(row.session)
+}
+
+function finish(index: Index) {
+  return Array.from(index, ([name, { sum, sessions }]) => {
+    for (const ids of sessions.values()) sum.sessions += ids.size
+    return { name, ...sum, tools: [...sessions.keys()] }
+  }).sort((a,b) => b.total - a.total)
+}
+
+// The cards, share chart and breakdown use the same two indexes, even when
+// their grouping controls differ. Only the small summaries survive this pass.
+export function summarizeUsage(rows: Event[]) {
+  const byTool: Index = new Map(), byModel: Index = new Map()
+  for (const row of rows) {
+    addRow(byTool, row.tool, row)
+    addRow(byModel, row.model, row)
   }
-  return { input, output, cached, reasoning, total: input + output, sessions: sessions.size, count: rows.length }
+  const tool = finish(byTool)
+  const total = totals()
+  for (const item of tool) {
+    total.input += item.input
+    total.output += item.output
+    total.cached += item.cached
+    total.reasoning += item.reasoning
+    total.total += item.total
+    total.count += item.count
+    total.sessions += item.sessions
+  }
+  return { all: total, tool, model: finish(byModel) }
+}
+export type UsageSummary = ReturnType<typeof summarizeUsage>
+
+export function aggregate(rows: Event[]) {
+  return summarizeUsage(rows).all
 }
 export function groups(rows: Event[], key: 'tool' | 'model') {
-  const items = new Map<string, Event[]>()
-  for (const row of rows) {
-    const group = row[key]
-    if (!items.has(group)) items.set(group, [])
-    items.get(group)!.push(row)
+  return summarizeUsage(rows)[key]
+}
+
+// A selection belongs to one immutable snapshot and set of filters. Defer the
+// overview work until it is displayed, then reuse it when switching tabs.
+export function selectUsage(records: Event[], range: Range, tool: string, now: number, overrides: Override[] = []) {
+  let rows: Event[], summary: UsageSummary, trend: ReturnType<typeof series>
+  const filtered = () => rows ??= filterRows(records, range, tool, now)
+  return {
+    get rows() { return filtered() },
+    get summary() { return summary ??= summarizeUsage(filtered()) },
+    get trend() { return trend ??= series(filtered(), range, now, overrides) },
   }
-  return [...items].map(([name, list]) => ({
-    name, ...aggregate(list), tools: [...new Set(list.map(r => r.tool))],
-  })).sort((a,b) => b.total - a.total)
 }
 
 const HOUR = 3_600_000

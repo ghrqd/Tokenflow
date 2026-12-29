@@ -1,7 +1,7 @@
 import { useId, useMemo, useState, type ReactNode } from 'react'
 import { ArrowDownLeft, ArrowUpRight, Database, Layers3 } from 'lucide-react'
 import { Dropdown } from './controls'
-import { aggregate, compact, dateSpan, groups, midnight, number, pct, shortDate, type Event, type series } from './usage'
+import { compact, dateSpan, midnight, number, pct, shortDate, type UsageSummary, type series } from './usage'
 import { dollars } from './pricing'
 
 const metrics = [
@@ -69,8 +69,7 @@ function Area({ values, color, scale, mini = false }: {
   </svg>
 }
 
-export function Metrics({ rows, bins, cost }: { rows: Event[], bins: Bins, cost: ReactNode }) {
-  const sum = useMemo(() => aggregate(rows), [rows])
+export function Metrics({ sum, bins, cost }: { sum: UsageSummary['all'], bins: Bins, cost: ReactNode }) {
   const notes = {
     total: sum.sessions ? number(sum.sessions) + (sum.sessions === 1 ? ' session' : ' sessions')
       : number(sum.count) + (sum.count === 1 ? ' record' : ' records'),
@@ -200,11 +199,11 @@ export function ActivityChart({ bins, interval, costs, hasRows, openRates }: Tre
   </section>
 }
 
-export function ShareChart({ rows }: { rows: Event[] }) {
+export function ShareChart({ summary }: { summary: UsageSummary }) {
   const [by, setBy] = useState<'model'|'tool'>('model')
   const [hover, setHover] = useState(-1)
-  const list = useMemo(() => groups(rows, by).filter(item => item.total > 0), [rows, by])
-  const sum = list.reduce((a,b) => a+b.total,0)
+  const list = useMemo(() => summary[by].filter(item => item.total > 0), [summary, by])
+  const sum = summary.all.total
   const slices = list.length > 5 ? [...list.slice(0,4), {
     name: 'Other', total: list.slice(4).reduce((v,item) => v + item.total,0),
   }] : list

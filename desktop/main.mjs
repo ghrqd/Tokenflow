@@ -1,7 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, session } from 'electron'
 import { basename, join } from 'node:path'
 import { readFile, rename, stat, writeFile } from 'node:fs/promises'
-import { UsageStore } from '../server/store.mjs'
+import { createRendererScan, UsageStore } from '../server/store.mjs'
 
 app.setName('Tokenflow')
 app.setAppUserModelId('local.tokenflow.dashboard')
@@ -85,12 +85,12 @@ async function createWindow() {
   })
   // Send one string through the sandbox bridge to avoid a costly deep copy
   // of every property on tens of thousands of individual usage records.
-  const scan = async () => JSON.stringify(await store.scan())
+  const scan = createRendererScan(store)
   let startupScan
-  handle('scan', async () => {
+  handle('scan', async revision => {
     const initial = startupScan
     startupScan = undefined
-    return (await initial) ?? scan()
+    return (await initial) ?? scan(revision)
   })
   handle('preview', async () => {
     const result = await dialog.showOpenDialog(win, {

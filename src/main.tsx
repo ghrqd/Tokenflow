@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Activity as ActivityIcon, AlertCircle, Database, LayoutDashboard, LoaderCircle, RefreshCw, Upload, X } from 'lucide-react'
-import { dateSpan, events, filterRows, series, type Snapshot, type Range } from './usage'
+import { chartTime, dateSpan, events, readSnapshot, selectUsage, type Snapshot, type Range } from './usage'
 import { Filters, Timeframes } from './controls'
 import { ActivityChart, Metrics, ShareChart } from './charts'
 import { Activity, Breakdown } from './tables'
@@ -12,14 +12,15 @@ import { CostMetric, PriceDetails, type Selection } from './costs'
 import './style.css'
 import './pricing.css'
 
-const views = [
-  { name: 'Overview', title: 'Usage overview', icon: LayoutDashboard },
-  { name: 'Activity', title: 'Activity log', icon: ActivityIcon },
-  { name: 'Data sources', title: 'Data sources', icon: Database },
-] as const
+const views = {
+  overview: { name: 'Overview', title: 'Usage overview', icon: LayoutDashboard },
+  activity: { name: 'Activity', title: 'Activity log', icon: ActivityIcon },
+  sources: { name: 'Data sources', title: 'Data sources', icon: Database },
+}
+type Page = keyof typeof views
 
 function App() {
-  const [page, setPage] = useState(0)
+  const [page, setPage] = useState<Page>('overview')
   const [data, setData] = useState<Snapshot>()
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState('')
@@ -44,12 +45,15 @@ function App() {
     setPriceError(false)
   }
   const scanning = useRef<Promise<void> | null>(null)
+  const latest = useRef<Snapshot>(undefined)
   const scan = useCallback(async (manual = false) => {
     if (scanning.current) await scanning.current
     setBusy(true)
     scanning.current = (async () => {
       try {
-        const snapshot: Snapshot = JSON.parse(await window.tokenflow.scan())
+        const previous = latest.current
+        const snapshot = readSnapshot(await window.tokenflow.scan(previous?.revision), previous)
+        latest.current = snapshot
         setData(snapshot)
         setFailure('')
         if (manual) setToast('Local usage refreshed')
@@ -73,15 +77,14 @@ function App() {
     const timer = window.setTimeout(() => setToast(''), 3500)
     return () => clearTimeout(timer)
   }, [toast])
-  const records = useMemo(() => events(data?.records ?? []), [data])
+  const records = useMemo(() => events(data?.records ?? []), [data?.records])
   const tools = useMemo(() => [...new Set(records.map(r => r.tool))].sort((a,b) => a.localeCompare(b)), [records])
   const now = data?.scanned ?? Date.now()
-  const filtered = useMemo(() => filterRows(records, range, tool, now), [records,range,tool,now])
-  const trend = useMemo(() => series(filtered, range, now, overrides), [filtered, range, now, overrides])
-  const { costs } = trend
+  const interval = chartTime(now)
+  const usage = useMemo(() => selectUsage(records, range, tool, interval, overrides), [records, range, tool, interval, overrides])
   const time = new Date(now).toLocaleTimeString('en-US', { hour:'numeric', minute:'2-digit' })
   const warnings = data ? [...data.warnings, ...data.sources.flatMap(s => s.warnings)] : []
-  function navigate(page: number, query = '') {
+  function navigate(page: Page, query = '') {
     setSearch(query)
     setPage(page)
     window.scrollTo(0,0)
@@ -99,7 +102,7 @@ function App() {
       await scan()
       setTool('')
       setRange({ label: 'All time' })
-      if (action === 'commit') navigate(0)
+      if (action === 'commit') navigate('overview')
       setToast(action === 'commit' ? 'Usage imported' : 'Import removed')
       return true
     } catch {
@@ -111,10 +114,12 @@ function App() {
     <header>
       <div className="top">
         <div className="brand"><img src="./mark.svg" width={35} height={35} alt=""/>Tokenflow</div>
-        <nav>{views.map(({ name, icon: Icon }, i) =>
-          <button key={name} aria-current={page === i ? 'page' : undefined} onClick={() => navigate(i)}>
+        <nav>{(Object.keys(views) as Page[]).map(id => {
+          const { name, icon: Icon } = views[id]
+          return <button key={id} aria-current={page === id ? 'page' : undefined} onClick={() => navigate(id)}>
             <Icon size={17}/>{name}
-          </button>)}</nav>
+          </button>
+        })}</nav>
         <div className="top-actions">
           <div className="local" title="All usage data stays on this computer"><span/>Local only</div>
           <ThemeToggle/>
@@ -130,35 +135,35 @@ function App() {
             {data ? 'Updated at ' + time : busy ? 'Reading local logs…' : 'Waiting for local logs'}
           </div>
         </div>
-        {page !== 2 && data && <Timeframes range={range} setRange={setRange}/>}
+        {page !== 'sources' && data && <Timeframes range={range} setRange={setRange}/>}
         <div className="filters">
-          {page !== 2 && data && <Filters tools={tools} tool={tool} setTool={setTool} range={range} setRange={setRange}/>}
+          {page !== 'sources' && data && <Filters tools={tools} tool={tool} setTool={setTool} range={range} setRange={setRange}/>}
           <button className="button primary" onClick={() => setModal(true)} disabled={!data}><Upload size={16}/>Import data</button>
         </div>
       </div>
       {!!failure && <div className="notice"><AlertCircle size={17}/>{failure}<button onClick={() => scan()}>Retry</button></div>}
       {priceError && <div className="notice"><AlertCircle size={17}/>Custom rates could not be read. Estimates use the built-in prices.</div>}
       {warnings.length > 0 && <div className="notice"><AlertCircle size={17}/>{warnings[0]}
-        {page !== 2 && <button onClick={() => navigate(2)}>Data sources</button>}</div>}
+        {page !== 'sources' && <button onClick={() => navigate('sources')}>Data sources</button>}</div>}
       {!data && !failure && <div className="loading" role="status"><LoaderCircle className="spin" size={27}/>Reading token counts from your local tools…</div>}
-      {data && (page === 2 ? <Sources data={data} open={() => setModal(true)} remove={async id => { await changeImport('remove',id) }}/> :
-        page === 1 ? <Activity key={tool + JSON.stringify(range)} rows={filtered} initialQuery={search} save={save}/> : <>
-          {!records.length && <div className="notice">No supported usage found. Check your local logs or import a file.<button onClick={() => navigate(2)}>Data sources</button></div>}
-          <Metrics rows={filtered} bins={trend.bins} cost={<CostMetric estimate={costs.total} open={() => setSelection('all')}/>}/>
+      {data && (page === 'sources' ? <Sources data={data} open={() => setModal(true)} remove={async id => { await changeImport('remove',id) }}/> :
+        page === 'activity' ? <Activity key={tool + JSON.stringify(range)} rows={usage.rows} initialQuery={search} save={save}/> : <>
+          {!records.length && <div className="notice">No supported usage found. Check your local logs or import a file.<button onClick={() => navigate('sources')}>Data sources</button></div>}
+          <Metrics sum={usage.summary.all} bins={usage.trend.bins} cost={<CostMetric estimate={usage.trend.costs.total} open={() => setSelection('all')}/>}/>
           <div className="charts">
-            <ActivityChart {...trend} hasRows={!!filtered.length} openRates={() => setSelection('all')}/>
-            <ShareChart rows={filtered}/>
+            <ActivityChart {...usage.trend} hasRows={!!usage.rows.length} openRates={() => setSelection('all')}/>
+            <ShareChart summary={usage.summary}/>
           </div>
-          <Breakdown rows={filtered} sources={data.sources} save={save} tool={tool} costs={costs} showPrices={setSelection}
-            inspect={(name, query) => { setTool(name); navigate(1,query) }}/>
+          <Breakdown summary={usage.summary} sources={data.sources} save={save} tool={tool} costs={usage.trend.costs} showPrices={setSelection}
+            inspect={(name, query) => { setTool(name); navigate('activity',query) }}/>
         </>)}
-      {data && page !== 2 && <footer>
+      {data && page !== 'sources' && <footer>
         <span>Input includes cached tokens. Output includes reasoning tokens.</span>
-        {filtered.length > 0 && <span>Recorded activity · {dateSpan(filtered.at(-1)!.time, filtered[0].time)}</span>}
+        {usage.rows.length > 0 && <span>Recorded activity · {dateSpan(usage.rows.at(-1)!.time, usage.rows[0].time)}</span>}
       </footer>}
     </main>
     {modal && <ImportDialog close={() => setModal(false)} save={save} commit={id => changeImport('commit',id)}/>}
-    {selection && <PriceDetails prices={costs} selection={selection} overrides={overrides} update={updateRates} close={() => setSelection(undefined)}/>}
+    {selection && <PriceDetails prices={usage.trend.costs} selection={selection} overrides={overrides} update={updateRates} close={() => setSelection(undefined)}/>}
     {toast && <div className="toast" role="status">{toast}<button aria-label="Dismiss" onClick={() => setToast('')}><X size={16}/></button></div>}
   </>
 }

@@ -53,6 +53,8 @@ Tokenflow reads the following directories under your Windows user profile.
 
 The app does not modify source logs. It caches Codex token counts, models, timestamps and hashed identifiers under `%APPDATA%\Tokenflow\usage-cache`. Each launch checks which logs have changed, skips rereading unchanged logs and drops removed logs from the totals. A missing or unreadable cache is rebuilt automatically. The cache contains no prompts or responses.
 
+While Tokenflow is open, it keeps parsed Claude Code and Gemini CLI usage in memory. Refreshes check file metadata, reread changed files and retry failed reads. Closing the app clears this cache. When the same usage records are already in the window, a refresh sends only the updated scan time and source information.
+
 Imported usage and its filename persist under `%APPDATA%\Tokenflow\imports` as JSON. Removing an import leaves its original file intact. Exported activity includes session identifiers. Use an opaque label for imported session IDs.
 
 ## Importing usage

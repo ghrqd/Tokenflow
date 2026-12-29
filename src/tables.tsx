@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, Download, Search, X } from 'lucide-react'
-import { compact, csv, exportActivity, fullDate, groups, number, pct, type Event, type Source } from './usage'
+import { compact, csv, exportActivity, fullDate, number, pct, type Event, type Source, type UsageSummary } from './usage'
 import { ToolIcon } from './controls'
 import { prettyModel } from './charts'
 import { CostCell, type Selection } from './costs'
@@ -12,14 +12,14 @@ const columns = [
   ['sessions', 'Sessions'], ['total', 'Total tokens'],
 ] as const
 
-export function Breakdown({ rows, sources, tool, save, inspect, costs, showPrices }: {
-  rows: Event[], sources: Source[], tool: string, save: Save, inspect: (tool: string, search:string) => void
+export function Breakdown({ summary, sources, tool, save, inspect, costs, showPrices }: {
+  summary: UsageSummary, sources: Source[], tool: string, save: Save, inspect: (tool: string, search:string) => void
   costs: Costs, showPrices: (scope: Selection) => void
 }) {
   const [by, setBy] = useState<'tool'|'model'>('tool')
   const [sort, setSort] = useState<{key: typeof columns[number][0] | 'name' | 'cost', desc: boolean}>({key:'total', desc:true})
   const items = useMemo(() => {
-    const data = groups(rows, by).map(item => {
+    const data = summary[by].map(item => {
       const estimate = costs[by].get(item.name)!
       return {...item, estimate, cost: estimate.total}
     })
@@ -29,9 +29,9 @@ export function Breakdown({ rows, sources, tool, save, inspect, costs, showPrice
       return sort.desc ? -cmp : cmp
     })
     return data
-  }, [rows, by, sort, costs])
+  }, [summary, by, sort, costs])
   const missing = by === 'tool' ? sources.filter(s => (!tool || tool === s.tool) && s.files && !s.count && !items.some(item => item.name === s.tool)) : []
-  const total = items.reduce((sum, item) => sum + item.total, 0)
+  const total = summary.all.total
   const label = by === 'tool' ? 'Tool' : 'Model'
   function header(key: typeof sort.key, name: string) {
     const Icon = sort.key === key ? (sort.desc ? ArrowDown : ArrowUp) : ArrowUpDown
