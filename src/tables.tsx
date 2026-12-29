@@ -30,7 +30,11 @@ export function Breakdown({ summary, sources, tool, save, inspect, costs, showPr
     })
     return data
   }, [summary, by, sort, costs])
-  const missing = by === 'tool' ? sources.filter(s => (!tool || tool === s.tool) && s.files && !s.count && !items.some(item => item.name === s.tool)) : []
+  // Claude project files alone don't establish usage. Its row comes only
+  // from supported local or imported records in the selected period.
+  const missing = by === 'tool' ? sources.filter(s =>
+    s.tool !== 'Claude Code' && (!tool || tool === s.tool) && s.files && !s.count &&
+    !items.some(item => item.name === s.tool)) : []
   const total = summary.all.total
   const label = by === 'tool' ? 'Tool' : 'Model'
   function header(key: typeof sort.key, name: string) {

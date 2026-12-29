@@ -6,6 +6,7 @@ const { mkdirSync, mkdtempDisposableSync, readFileSync, writeFileSync } = requir
 const { homedir, tmpdir } = require('node:os')
 const { join, resolve } = require('node:path')
 const { setTimeout: delay } = require('node:timers/promises')
+const { isDeepStrictEqual } = require('node:util')
 
 // Let Node own the profile so cleanup runs after Electron releases its files.
 if (!process.versions.electron) {
@@ -31,13 +32,21 @@ app.setPath('sessionData', home)
 app.getAppPath = () => resolve(__dirname, '..')
 const folder = join(home, '.claude', 'projects', 'example')
 mkdirSync(folder, { recursive: true })
-writeFileSync(join(folder, 'example.jsonl'), JSON.stringify({
-  timestamp: new Date().toISOString(), type: 'assistant', sessionId: 'private-session',
-  message: { id: 'example', model: 'claude-sonnet-4-5', usage: { input_tokens: 37, output_tokens: 4 } },
-}))
+const timestamp = new Date().toISOString()
+function writeClaudeLog(model) {
+  writeFileSync(join(folder, 'example.jsonl'), JSON.stringify({
+    timestamp, type: 'assistant', sessionId: 'private-session',
+    message: { id: 'example', model, usage: { input_tokens: 37, output_tokens: 4 } },
+  }))
+}
+writeClaudeLog('claude-sonnet-4-5')
 const input = join(home, 'test.csv')
 const output = join(home, 'out.csv')
-writeFileSync(input, 'timestamp,tool,model,input,output,session\n2026-01-01,Codex,gpt-5.4,18,6,private-label')
+writeFileSync(input, [
+  'timestamp,tool,model,input,output,session',
+  timestamp + ',Codex,gpt-5.4,18,6,private-label',
+  timestamp + ',Claude Code,claude-sonnet-4-5,11,2,private-label',
+].join('\n'))
 dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [input] })
 dialog.showSaveDialog = async () => ({ canceled: false, filePath: output })
 dialog.showErrorBox = () => fail('window creation')
@@ -51,6 +60,21 @@ app.once('browser-window-created', (_event, win) => {
   win.show = () => {}
   const page = win.webContents
   const run = source => page.executeJavaScript(source)
+  const refresh = () => run(`document.querySelector('[aria-label="Refresh local usage"]').click()`)
+  async function expectBreakdown(expected) {
+    // Read every Overview row, including non-interactive placeholders.
+    for (let i = 0; i < 100; i++) {
+      const actual = await run(`(() => {
+        const body = document.querySelector('.usage-table tbody')
+        return body && Array.from(body.rows, row => [
+          row.cells[0].textContent.trim(), row.querySelector('td.strong')?.textContent ?? null,
+        ])
+      })()`)
+      if (isDeepStrictEqual(actual, expected)) return
+      await delay(50)
+    }
+    assert.fail('Usage breakdown did not update.')
+  }
   page.once('did-finish-load', async () => {
     let step = 'local rendering'
     try {
@@ -69,6 +93,15 @@ app.once('browser-window-created', (_event, win) => {
       const initial = await scan()
       assert.deepEqual(initial.records.map(row => row.input), [37])
       assert.doesNotMatch(JSON.stringify(initial), /private-session/)
+      step = 'supported Claude usage in Overview'
+      await expectBreakdown([['Claude Code', '41']])
+      step = 'unsupported Claude usage hidden in Overview'
+      writeClaudeLog('unsupported-model')
+      await refresh()
+      await expectBreakdown([])
+      const unsupported = await scan()
+      assert.deepEqual(unsupported.records, [])
+      assert.equal(unsupported.sources.find(source => source.tool === 'Claude Code').skipped, 1)
       step = 'settings'
       assert.ok(await run("window.tokenflow.setTheme('light')"))
       assert.equal(readFileSync(join(home, 'theme.txt'), 'utf8'), 'light')
@@ -78,14 +111,20 @@ app.once('browser-window-created', (_event, win) => {
       assert.match(id, /^[a-f0-9-]{36}$/)
       await run('window.tokenflow.commit(' + JSON.stringify(id) + ')')
       const data = await scan()
-      assert.deepEqual(data.records.map(row => row.input), [37, 18])
+      assert.deepEqual(data.records.map(row => row.input), [18, 11])
       assert.doesNotMatch(JSON.stringify(data), /private-label/)
+      step = 'supported imported usage in Overview'
+      await refresh()
+      await expectBreakdown([['Codex', '24'], ['Claude Code', '13']])
+      step = 'export and import removal'
       assert.ok(await run("window.tokenflow.save('template', 'example')"))
       assert.equal(readFileSync(output, 'utf8'), '\uFEFFexample')
       await run('window.tokenflow.remove(' + JSON.stringify(id) + ')')
-      assert.deepEqual((await scan()).records, initial.records)
+      assert.deepEqual((await scan()).records, [])
+      await refresh()
+      await expectBreakdown([])
       clearTimeout(timer)
-      console.log('Desktop checks passed for rendering, isolation, local usage, settings, imports and CSV saves.')
+      console.log('Desktop checks passed for rendering, isolation, Overview tool filtering, settings, imports and CSV saves.')
       app.exit(0)
     } catch {
       fail(step)
