@@ -2,7 +2,7 @@
 
 Tokenflow is a Windows dashboard for tracking token usage and estimating API costs for **Codex**, **Claude Code** and **Gemini CLI**. Tokenflow processes usage locally and has no upload or analytics service.
 
-**[Download Tokenflow.exe for Windows x64](https://github.com/ghrqd/Tokenflow/releases/latest/download/Tokenflow.exe)** · [Release notes and checksum](https://github.com/ghrqd/Tokenflow/releases/latest)
+**[Download Tokenflow.exe for Windows x64](https://github.com/lelouch727/Tokenflow/releases/latest/download/Tokenflow.exe)** · [Release notes and checksum](https://github.com/lelouch727/Tokenflow/releases/latest)
 
 Save the portable EXE anywhere and double-click it. The first window may take a few seconds to open while the app extracts its runtime. The build is unsigned, so Windows may display a publisher warning. No installation, Node.js or API key is required.
 
@@ -98,6 +98,6 @@ The desktop check uses synthetic usage in a temporary profile. The Windows build
 
 ## License
 
-Tokenflow, including the v1.1.6 release, is licensed under the [GNU General Public License, version 3 only](LICENSE) (`GPL-3.0-only`). You may use, modify and redistribute it under those terms. If you distribute a modified version, you must keep it under GPLv3 and provide the corresponding source code as the license requires.
+Tokenflow, including releases v1.1.6 and v1.1.7, is licensed under the [GNU General Public License, version 3 only](LICENSE) (`GPL-3.0-only`). You may use, modify and redistribute it under those terms. If you distribute a modified version, you must keep it under GPLv3 and provide the corresponding source code as the license requires.
 
 Tokenflow comes without warranty. Third-party components retain their own licenses.
